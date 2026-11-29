@@ -4000,12 +4000,6 @@ const LOOK_CATS = [
   { k: 'decal', n: 'DECALS', icon: 'decal' }, { k: 'decalCol', n: 'DECAL COLOR', icon: 'decal' }, { k: 'tint', n: 'TINT', icon: 'tint' },
   { k: 'glow', n: 'UNDERGLOW', icon: 'bolt' }, { k: 'lift', n: 'LIFT KIT', icon: 'up', truck: true }, { k: 'suit', n: 'RIDER GEAR', icon: 'person', bike: true },
 ];
-const SND_SETS = {
-  car: ['i3', 'i4', 'i4vtec', 'i4turbo', 'boxer4', 'rotary', 'i5', 'v6', 'v6tt', 'i6', 'i6turbo', 'flat6', 'v8cross', 'v8cam', 'v8pipe', 'v8flat', 'blown8', 'nitro8', 'v10', 'v12', 'v12f1', 'w16', 'ev', 'ev_scifi', 'jet'],
-  truck: ['v8truck', 'v8cross', 'v8cam', 'v8pipe', 'blown8', 'diesel', 'diesel6', 'dieselpipe', 'bigrig', 'ev', 'ev_scifi'],
-  bike: ['single', 'stroke2', 'vtwin45', 'ltwin', 'triple', 'bike4', 'cross4', 'bike4sc', 'topfuel', 'ev_bike', 'ev_scifi'],
-};
-function autoSound(car) { return soundProfile(Object.assign({}, car, { look: Object.assign({}, car.look, { snd: 'auto' }) })); }
 function lookOptions(k, car) {
   const premium = S.g.booth ? PAINTS_PREMIUM : [];
   switch (k) {
@@ -4020,7 +4014,6 @@ function lookOptions(k, car) {
     case 'tint': return TINTS.map((n, i) => ({ v: i, n, c: i * 150 }));
     case 'suit': return SUITS.map(g => ({ v: g[1], n: g[0], c: 300, chip: g[1] }));
     case 'glow': return GLOWS.map(g => ({ v: g[1], n: g[0], c: g[1] ? 800 : 0, chip: g[1] }));
-    case 'snd': { const M = MODELS[car.model], set = SND_SETS[M.bike ? 'bike' : M.truck ? 'truck' : 'car']; return [{ v: 'auto', n: 'Factory Sound', c: 0, d: 'STOCK: ' + (SOUND_NAMES[autoSound(car)] || 'ENGINE').toUpperCase() }].concat(set.map(v => ({ v, n: SOUND_NAMES[v] || v, c: 0, d: 'TAP AGAIN TO REPLAY' }))); }
     case 'lift': return LIFTS.map((l, i) => ({ v: i, n: l.n, c: l.c, d: i ? '+' + (l.lift + l.tire * 2) + 'PX TALLER' : '' }));
   }
   return [];
@@ -4094,7 +4087,7 @@ function customizeScene(car) {
       text('NOS ' + p1.nos, 172, 154, p1.nos ? PAL.teal : PAL.dim);
       // category icon row
       const isBike = !!MODELS[car.model].bike;
-      const cats = tab === 'looks' ? LOOK_CATS.filter(c => (!c.truck || MODELS[car.model].truck) && (!c.bike || isBike) && (!isBike || ['paint', 'rim', 'rimCol', 'decal', 'decalCol', 'glow', 'tint', 'suit', 'snd'].includes(c.k)) && (!MODELS[car.model].nitro || ['paint', 'rim', 'rimCol', 'decal', 'decalCol', 'glow', 'tint', 'snd'].includes(c.k))) : PERF_KEYS.filter(k => (!isBike || (k !== 'swap' && k !== 'diff')) && (!MODELS[car.model].nitro || k !== 'swap') && (!MODELS[car.model].jet || k !== 'gears')).map(k => ({ k, n: PERF[k].n.toUpperCase(), icon: PERF[k].icon }));
+      const cats = tab === 'looks' ? LOOK_CATS.filter(c => (!c.truck || MODELS[car.model].truck) && (!c.bike || isBike) && (!isBike || ['paint', 'rim', 'rimCol', 'decal', 'decalCol', 'glow', 'tint', 'suit'].includes(c.k)) && (!MODELS[car.model].nitro || ['paint', 'rim', 'rimCol', 'decal', 'decalCol', 'glow', 'tint'].includes(c.k))) : PERF_KEYS.filter(k => (!isBike || (k !== 'swap' && k !== 'diff')) && (!MODELS[car.model].nitro || k !== 'swap') && (!MODELS[car.model].jet || k !== 'gears')).map(k => ({ k, n: PERF[k].n.toUpperCase(), icon: PERF[k].icon }));
       cats.forEach((c, i) => {
         const two = cats.length > 9, per = two ? 7 : 9;
         const bx = 4 + (i % per) * (two ? 29.5 : 23), by = two ? 173 + Math.floor(i / per) * 12 : 174;
@@ -4104,7 +4097,7 @@ function customizeScene(car) {
       const catInfo = cats.find(c => c.k === cat) || cats[0];
       panel(214, 32, 168, 164, { title: catInfo.n });
       const opts = tab === 'looks' ? lookOptions(cat, car) : PERF[cat].lv.map((l, i) => ({ v: i, n: cat === 'gears' && !i ? 'Factory (' + MODELS[car.model].gears + '-Speed)' : l.n, c: upgCost(car, cat, i), d: perfDesc(cat, i) })).filter(o => cat !== 'gears' || !o.v || PERF.gears.lv[o.v].g !== MODELS[car.model].gears);
-      const cur = tab === 'looks' ? (lookOf(car)[cat] ?? (cat === 'snd' ? 'auto' : undefined)) : (car.up[cat] | 0);
+      const cur = tab === 'looks' ? lookOf(car)[cat] : (car.up[cat] | 0);
       if (tab === 'looks' && (cat === 'paint' || cat === 'rimCol' || cat === 'decalCol')) {
         opts.forEach((o, i) => {
           const sx = 222 + (i % 5) * 31, sy = 50 + Math.floor(i / 5) * 24;
@@ -4124,9 +4117,9 @@ function customizeScene(car) {
           if (o.chip !== undefined) { rect(221, y + 2, 7, 9, PAL.ink); if (o.chip) rect(222, y + 3, 5, 7, o.chip); else icon('x', 220, y + 3, '#5a6080'); }
           text(o.n, o.chip !== undefined ? 232 : 222, y + 2, on ? PAL.green : '#e8ecff');
           const pi = prizeIdx(o);
-          const lbl = on ? 'INSTALLED' : cat === 'snd' ? 'FREE' : isFree(o) ? 'OWNED' : pi >= 0 ? 'PRIZE: FREE' : fmt$(o.c);
+          const lbl = on ? 'INSTALLED' : isFree(o) ? 'OWNED' : pi >= 0 ? 'PRIZE: FREE' : fmt$(o.c);
           text(lbl, 374, y + 2, on ? PAL.green : isFree(o) || pi >= 0 ? PAL.teal : PAL.cash, { align: 'right' });
-          if (hit(218, y, 160, rh - 1)) { if (cat === 'snd') { sel = on ? null : o; audio.unlock(); const pv = o.v === 'auto' ? autoSound(car) : o.v; audio.revDemo(pv, ENGINE_SOUNDS[pv].red || 7000); } else { sel = on ? null : o; audio.sfx('click'); } }
+          if (hit(218, y, 160, rh - 1)) { sel = on ? null : o; audio.sfx('click'); }
         });
       }
       if (sel && sel.d) text(sel.d, 298, 166, PAL.yellow, { align: 'center' });
