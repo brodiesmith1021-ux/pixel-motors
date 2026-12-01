@@ -353,7 +353,7 @@ function icon(name, x, y, col = '#fff', dark) {
 
 // ================= UI =================
 const PAL = {
-  ink: '#0b0c14', panel: '#1b1e2e', panel2: '#242840', edge: '#3b4268', hi: '#5a6494', text: '#e8ecff', dim: '#8d96c2',
+  ink: '#090b14', panel: '#1a1f33', panel2: '#232a44', edge: '#2e3656', hi: '#4a5480', text: '#e8ecff', dim: '#8d96c2',
   yellow: '#ffd23f', orange: '#ff8a2a', red: '#e8434b', green: '#5fd35a', teal: '#3fd6c0', blue: '#4a8cff', purple: '#a36bff',
   cash: '#7cf07a', rep: '#ffd23f',
 };
@@ -373,19 +373,15 @@ function pressing(x, y, w, h) { return !uiBlocked() && input.down && !input.drag
 function heldAny(x, y, w, h) { if (uiBlocked()) return false; for (const p of input.ptrs.values()) if (inRect(p.x, p.y, [x, y, w, h])) return true; return false; }
 
 function panel(x, y, w, h, o = {}) {
-  const fill = o.fill || PAL.panel;
-  rect(x, y, w, h, PAL.ink);
-  rect(x + 1, y + 1, w - 2, h - 2, o.edge || PAL.edge);
-  rect(x + 2, y + 2, w - 4, h - 4, fill);
-  hline(x + 2, y + 2, w - 4, shade(fill, 0.12));
+  const fill = o.fill || '#1a1f33', edge = o.edge || '#2e3656';
+  rect(x + 1, y + h, w - 2, 2, 'rgba(0,0,0,0.45)');
+  rect(x + 1, y, w - 2, h, edge); rect(x, y + 1, w, h - 2, edge);
+  rect(x + 1, y + 1, w - 2, h - 2, fill); hline(x + 2, y + 1, w - 4, shade(fill, 0.12));
   if (o.title) {
-    rect(x + 2, y + 2, w - 4, 11, o.titleCol || PAL.panel2);
-    hline(x + 2, y + 13, w - 4, PAL.ink);
-    hline(x + 2, y + 2, w - 4, shade(o.titleCol || PAL.panel2, 0.2));
-    text(o.title, x + 6, y + 4, o.titleText || PAL.yellow);
+    rect(x + 2, y + 2, w - 4, 11, o.titleCol || '#232a44');
+    hline(x + 2, y + 13, w - 4, '#11152a');
+    text(o.title, x + 6, y + 4, o.titleText || '#ffffff');
   }
-  // corner rivets
-  if (!o.noRivets && w > 30 && h > 24) { px(x + 3, y + h - 4, PAL.edge); px(x + w - 4, y + h - 4, PAL.edge); }
 }
 // button: returns true when clicked
 function button(label, x, y, w, h, o = {}) {
@@ -395,12 +391,12 @@ function button(label, x, y, w, h, o = {}) {
   const prs = !dis && pressing(x, y, w, h);
   if (hov) ui.hoverAny = true;
   const top = prs ? 1 : 0;
-  rect(x, y, w, h, PAL.ink);
   const face = prs ? shade(base, -0.15) : hov ? shade(base, 0.12) : base;
-  rect(x + 1, y + 1 + top, w - 2, h - 2 - top, shade(base, -0.45));
-  rect(x + 1, y + 1 + top, w - 2, h - 3 - (prs ? 0 : 1), face);
-  hline(x + 2, y + 1 + top, w - 4, shade(face, 0.3));
-  if (o.selected) { frame(x - 1, y - 1, w + 2, h + 2, PAL.yellow); }
+  rect(x + 1, y + h, w - 2, 1, 'rgba(0,0,0,0.5)');
+  rect(x + 1, y + top, w - 2, h, shade(base, 0.28)); rect(x, y + 1 + top, w, h - 2, shade(base, 0.28));
+  rect(x + 1, y + 1 + top, w - 2, h - 2, face);
+  hline(x + 2, y + 1 + top, w - 4, shade(face, 0.22)); hline(x + 2, y + h - 2 + top, w - 4, shade(face, -0.25));
+  if (o.selected) { const c = '#45d3ff', L = 4; hline(x - 2, y - 2, L, c); vline(x - 2, y - 2, L, c); hline(x + w - L + 2, y - 2, L, c); vline(x + w + 1, y - 2, L, c); hline(x - 2, y + h + 1, L, c); vline(x - 2, y + h - L + 2, L, c); hline(x + w - L + 2, y + h + 1, L, c); vline(x + w + 1, y + h - L + 2, L, c); }
   const tc = dis ? '#7d8099' : (o.textCol || '#ffffff');
   let cx = x + w / 2, cy = y + Math.floor((h - (o.s || 1) * 7) / 2) + top - (prs ? 0 : 1) + 1;
   if (o.icon && label) {
@@ -446,6 +442,7 @@ function closeDialog() { ui.modal = null; }
 function drawModal(dt) {
   const d = ui.modal; if (!d) return;
   d.t += dt;
+  if (d.custom) { ui.inModal = true; if (d.update) d.update(dt); d.draw(d); ui.inModal = false; return; }
   T.globalAlpha = 0.6; rect(0, 0, W, H, '#05050a'); T.globalAlpha = 1;
   const w = d.w || 220;
   const lines = [];
@@ -631,7 +628,7 @@ registerProcessor('pm-engine', PMEngine);`;
         const t = ac.currentTime, rf = rpm / (P.red || 7000);
         const sv = Math.min(1.4, speed / 90); tyre[1].gain.setTargetAtTime(sv * 0.07 * volMul, t, 0.1); wind[1].gain.setTargetAtTime(sv * sv * 0.11 * volMul, t, 0.1); wind[0].frequency.setTargetAtTime(350 + speed * 9, t, 0.1);
         if (feed) feed(Math.max(P.idle * 0.85, rpm), load);
-        out.gain.setTargetAtTime((P.vol || 1) * (0.32 + load * 0.3) * volMul, t, 0.05);
+        out.gain.setTargetAtTime((P.vol || 1) * (0.44 + load * 0.2) * (1 + Math.max(0, 0.45 - rf) * 3) * volMul, t, 0.05);
         if (lp) lp.frequency.setTargetAtTime(P.lp + rf * P.lpRpm + load * P.lpLoad, t, 0.04);
         if (jet) { const f = rpm / P.red; jet.roar[0].frequency.setTargetAtTime(500 + f * 2600, t, 0.15); jet.roar[1].gain.setTargetAtTime(0.25 + f * 0.6, t, 0.15); jet.rumble[1].gain.setTargetAtTime(load > 0.8 ? 1.4 : 0.3, t, 0.2); jet.hiss[1].gain.setTargetAtTime(0.04 + f * 0.12, t, 0.15); jet.wo.frequency.setTargetAtTime(900 + f * 2400, t, 0.25); jet.wgn.gain.setTargetAtTime(0.02 + f * 0.03, t, 0.2); }
         if (evo) { const f = Math.max(1, rpm) / 60 * P.poles; evo[0].frequency.setTargetAtTime(f, t, 0.02); evo[1].frequency.setTargetAtTime(f * 2.01, t, 0.02); evo[2].frequency.setTargetAtTime(f * 3.47, t, 0.02); evo[3].frequency.setTargetAtTime(6200 + rpm * 0.1, t, 0.03); }
@@ -639,6 +636,7 @@ registerProcessor('pm-engine', PMEngine);`;
         if (wg) { wg.gain.setTargetAtTime((0.02 + turbo * 0.09) * load * volMul, t, 0.1); wf.frequency.setTargetAtTime(700 + turbo * 900, t, 0.1); }
         sqg.gain.setTargetAtTime(squeal * 0.16 * volMul, t, 0.04); sqf.frequency.setTargetAtTime(950 + Math.random() * 350, t, 0.03);
         const now = performance.now();
+        if (!P.ev && !P.jet && lastLoad > 0.6 && load < 0.4 && rf > 0.45 && now - lastPop > 400) { self.noise(0.32, 0.55 * volMul, 220, 0.9, 0, 'lowpass', null, 55, 0.01); self.tone(62, 0.3, 'sine', 0.35 * volMul, 0, 38); }
         if (P.pops && lastLoad > 0.6 && load < 0.4 && rf > 0.5 && now - lastPop > 400) { lastPop = now; for (let i = 0; i < 3 + Math.floor(Math.random() * 4); i++) self.noise(0.05, 0.26 * P.pops * volMul, 500 + Math.random() * 600, 1, 0.04 + i * (0.04 + Math.random() * 0.06), 'lowpass', null, 160); }
         if (!P.diesel && !P.ev && !P.jet && turbo > 0.6 && lastLoad > 0.7 && load < 0.3) self.noise(0.35, 0.08 * volMul, 3200, 1.4, 0, 'bandpass', null, 1500, 0.02); // blow-off valve
         if (P.diesel && turbo > 0.5 && lastLoad > 0.7 && load < 0.3) self.noise(0.6, 0.07 * volMul, 1400, 1, 0, 'bandpass', null, 450, 0.05); // diesel turbo sigh
@@ -813,7 +811,7 @@ class EngineDSP {
         const f = fires[k];
         if (wrap ? (f > prev || f <= this.cyc) : (prev < f && this.cyc >= f)) {
           const lumpy = 1 + this.n() * p.jit * (1 + 2 * Math.max(0, 0.4 - rf));
-          let a = amps[k % amps.length] * this.cv * lumpy * (0.22 + 0.78 * ld);
+          let a = amps[k % amps.length] * this.cv * lumpy * (0.42 + 0.58 * ld);
           const dx = 1 / (evo * (120 / rpm) * sr);
           if (pops && ld < 0.25 && rf > 0.3 && this.n() > 1 - pops * 0.16) this.pul.push([k, 1.5 + pops * 0.5, 0, dx * 2.5, 1]); // overrun crackle
           else this.pul.push([k, a, 0, dx, 0]);
@@ -1888,7 +1886,7 @@ function drawCar(car, x, y, o = {}) {
   const GA = o.alpha || 1; T.globalAlpha = GA;
   const sp = o.sp || buildCar(car, o);
   const s = o.s || 1;
-  const big = s >= 2;
+  const big = s >= 1.3, smooth = big && s % 1 !== 0; if (smooth) T.imageSmoothingEnabled = true;
   if (big && !sp.cv4) { sp.cv4 = hdSprite(...sp.hdArgs, 4); const a = sp.wheelArgs; sp.wr4 = wheelFrames(a[0], a[2], a[3], a[4], a[5], a[6], 4); sp.wf4 = a[7] ? wheelFrames(a[1], a[7], a[3], a[8], false, false, 4) : wheelFrames(a[1], a[2], a[3], a[4] === 'slick' ? 'tread' : a[4], a[5], a[6], 4); }
   const BCV = big ? sp.cv4 : sp.cv, KK = big ? 4 : 2, WR = big ? sp.wr4 : sp.wr, WF = big ? sp.wf4 : sp.wf;
   const X = Math.round(x), Y = Math.round(y - GROUND * s);
@@ -1934,6 +1932,7 @@ function drawCar(car, x, y, o = {}) {
   T.drawImage(ff, X + (M.xf - WF.c / KK) * s, Y + (sp.yf - WF.c / KK - Math.round(wheelie)) * s, ff.width / KK * s, ff.height / KK * s);
   if (M.skirts && sp.skin && !o.tarp) for (const [xc, yc, r] of [[M.xr, sp.yr, M.rr], [M.xf, sp.yf, M.rf]]) { const x0 = X + (xc - r - 1) * s, y0 = Y + (yc - r - 1) * s, w = (2 * r + 2) * s, h = (r * 1.55 + 1) * s; rect(x0, y0, w, h, sp.skin[2]); rect(x0 + s, y0, w - 2 * s, h - s, sp.skin[0]); rect(x0 + s, y0 + h - 3 * s, w - 2 * s, s, sp.skin[1]); disc(X + xc * s, Y + yc * s, Math.max(1, Math.round(r * 0.35 * s)), sp.skin[1]); }
   T.globalAlpha = 1;
+  if (smooth) T.imageSmoothingEnabled = false;
   return sp;
 }
 // floor reflection
@@ -2055,7 +2054,19 @@ function hdSprite(out, P, C, M, tarp, paintC, mask1, wells, K = 2) {
     // 2) smooth vertical paint gradient (twice the shading steps of the 1x art)
     const top = Math.max(0, (M.belt - 8) * K), bot = 31 * K;
     const ramp = [];
-    for (let y = 0; y < h; y++) { const t = clamp((y - top) / (bot - top), 0, 1); ramp.push(pk(t < 0.35 ? mix(C.base, C.hi, (0.35 - t) * 0.45) : mix(C.base, C.dk, (t - 0.35) * 0.75))); }
+    const gloss = paintC > 0.5;
+    for (let y = 0; y < h; y++) {
+      const t = clamp((y - top) / (bot - top), 0, 1);
+      let c;
+      if (!gloss) c = t < 0.35 ? mix(C.base, C.hi, (0.35 - t) * 0.45) : mix(C.base, C.dk, (t - 0.35) * 0.75);
+      // showroom gloss: bright sky reflection on the shoulder, crisp horizon line mid-door, darker ground reflection below
+      else if (t < 0.16) c = mix(C.base, C.hi, 0.55 - t * 1.5);
+      else if (t < 0.46) c = mix(C.base, C.hi, Math.max(0, 0.18 - (t - 0.16) * 0.6));
+      else if (t < 0.5) c = mix(C.base, C.hi, 0.42);
+      else if (t < 0.53) c = mix(C.base, C.dk, 0.15);
+      else c = mix(C.base, C.dk, 0.3 + (t - 0.53) * 1.1);
+      ramp.push(pk(c));
+    }
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (d[i] === P.base) d[i] = ramp[y]; }
     // 3) crisp 1px specular line along the roof/shoulder, plus a soft second highlight
     for (let y = 1; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (d[i] === P.hi2 && d[i - w] === P.hi2) d[i] = P.hi; }
@@ -3172,14 +3183,14 @@ function drawHUD() {
   icon('flag', x, 3, '#c9ced8'); text(S.lvlDone + '/' + LEVELS.length, x + 10, 4, '#c9ced8');
   if (button('', W - 15, 1, 13, 12, { icon: 'gear', col: '#3a3f60' })) go(settingsScene(scene));
 }
-const NAV = [['GARAGE', 'house'], ['MARKET', 'cart'], ['RACE', 'flag'], ['SELL', 'coin'], ['UPGRADE', 'wrench'], ['OFFICE', 'box']];
+const NAV = [['HOME', 'house'], ['DEALER', 'car'], ['RACE', 'flag'], ['MARKET', 'cart'], ['SELL', 'coin'], ['OFFICE', 'box']];
 function drawNav(active) {
   rect(0, 198, W, 18, '#0b0c14'); hline(0, 198, W, '#2a2f4a');
   NAV.forEach(([n, ic], i) => {
     const badge = n === 'SELL' ? S.offers.length : n === 'OFFICE' ? S.daily.list.filter(d => !d.done).length : 0;
     if (button(n, 1 + i * 64, 200, 62, 15, { icon: ic, col: active === n ? '#4a5bd0' : '#262b44', selected: active === n, badge })) {
       if (active === n) return;
-      const sc = { GARAGE: () => garageScene(), MARKET: () => marketScene('dealer'), RACE: () => levelsScene(), SELL: () => showroomScene(), UPGRADE: () => upgradesScene(), OFFICE: () => officeScene('daily') }[n]();
+      const sc = { HOME: () => garageScene(), DEALER: () => dealerScene(), MARKET: () => marketScene('dealer'), RACE: () => levelsScene(), SELL: () => showroomScene(), UPGRADE: () => upgradesScene(), OFFICE: () => officeScene('daily') }[n]();
       go(sc);
     }
   });
@@ -3324,7 +3335,7 @@ function introScene() {
 
 // ---------------- GARAGE ----------------
 let garageCam = 0;
-function garageScene() {
+function garageSceneOld() {
   let t = 0, lastX = 0, hint = 0;
   const mech = { x: 60, dir: 1, wait: 0 };
   return {
@@ -3388,7 +3399,7 @@ function garageScene() {
         text('TAP A CAR TO REPAIR, CUSTOMIZE', 10, 22, '#e8ecff'); text('OR RACE IT. DRAG TO SCROLL.', 10, 31, '#e8ecff');
         if (button('GOT IT', 140, 41, 54, 12, { col: PAL.green })) { S.tut.garage = 1; saveGame(); }
       }
-      drawNav('GARAGE');
+      drawNav('HOME');
     },
   };
 }
@@ -4993,7 +5004,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { sav
 loadSettings();
 goNow(loadingScene());
 requestAnimationFrame(frameLoop);
-window.PM = { EngineDSP, audio, soundProfile, ENGINE_SOUNDS, starterScene, openCodeEntry, setNow(v) { NOW = v; }, get S() { return S; }, set S(v) { S = v; }, go, goNow, newGame, loadGame, saveGame, nextDay, garageScene, menuScene, marketScene, carScene, repairScene, customizeScene, showroomScene, upgradesScene, partsScene, levelsScene, preRaceScene, raceScene, freeRunScene, EVENTS, get carry() { return PRESTIGE_CARRY; }, streetList, ghostScene, officeScene, takeLoan, revealSecret, makeCar2: (m, s) => makeCar(m, s), bankDay, checkStreak, codeHash, dynoScene, settingsScene, bossIntro, ghostCode, parseGhost, LEVELS, settingsScene, auctionScene, officeScene, dynoScene, photoScene, detailScene, LEVELS, MODELS, RaceCar, makeCar, perf, estimateET, input, get scene() { return scene; }, dialog, get modal() { return ui.modal; } };
+window.PM = { EngineDSP, audio, soundProfile, ENGINE_SOUNDS, starterScene, openCodeEntry, setNow(v) { NOW = v; }, get S() { return S; }, set S(v) { S = v; }, go, goNow, newGame, loadGame, saveGame, nextDay, garageScene, menuScene, marketScene, carScene, repairScene, customizeScene, showroomScene, upgradesScene, partsScene, levelsScene, preRaceScene, raceScene, freeRunScene, EVENTS, get carry() { return PRESTIGE_CARRY; }, dealerScene, openAuction, streetList, ghostScene, officeScene, takeLoan, revealSecret, makeCar2: (m, s) => makeCar(m, s), bankDay, checkStreak, codeHash, dynoScene, settingsScene, bossIntro, ghostCode, parseGhost, LEVELS, settingsScene, auctionScene, officeScene, dynoScene, photoScene, detailScene, LEVELS, MODELS, RaceCar, makeCar, perf, estimateET, input, get scene() { return scene; }, dialog, get modal() { return ui.modal; } };
 window.PM.gridScene = cars => ({ draw() { rect(0, 0, W, H, '#7a8aa0'); cars.forEach((c, i) => drawCar(c, (i % 4) * 96 - 4, 48 + Math.floor(i / 4) * 54, { rot: Math.floor(NOW * 6) })); } });
 window.PM.iconDraw = c => { rect(0, 0, W, H, "#0b0c14"); for (let y = 0; y < H; y += 6) hline(0, y, W, "#11131f"); rect(84, 0, 216, 216, "#141729"); rect(84, 150, 216, 66, "#1e2133"); hline(84, 150, 216, "#ffd23f"); drawCar(c, 92, 158, { s: 2 }); text("PIXEL", 192, 18, PAL.yellow, { s: 4, align: "center", outline: true, shadow: true }); text("MOTORS", 192, 52, "#ff5a3a", { s: 4, align: "center", outline: true, shadow: true }); };
 window.PM.bigScene = cars => ({ draw() { rect(0, 0, W, H, "#7a8aa0"); cars.forEach((c, i) => drawCar(c, (i % 2) * 192 - 8, 100 + Math.floor(i / 2) * 100, { s: 2 })); } });
@@ -5777,6 +5788,288 @@ function drawGearTuner(car, p, gx, gy, gw, gh) {
     }
   }
   text('UP=QUICKER DOWN=FASTER (KM/H)', gx + gw / 2, gy + gh + 2, '#9ad0ff', { align: 'center' });
+}
+
+// ================= REVAMP: night-showroom shell (Dealership / Home / Tune Shop), live auction, idle earnings =================
+const RV = { navy: '#1a1f33', navy2: '#232a44', edge: '#2e3656', edgeHi: '#3d4770', ink: '#090b14', cyan: '#45d3ff', red: '#ff4652', green: '#38e07b', gold: '#ffb52e', gem: '#b25cff' };
+const CLASSES = [[9.6, 'H', '#ff4fd8'], [10.2, 'S', '#ff8a2a'], [11.0, 'A', '#a36bff'], [12.2, 'B', '#3d7bff'], [13.6, 'C', '#2cc3b5'], [99, 'D', '#38e07b']];
+const classOf = et => CLASSES.find(c => et < c[0]) || CLASSES[CLASSES.length - 1];
+const RARITY = { rare: ['RARE', '#4a8cff', 1, 1], epic: ['EPIC', '#a36bff', 1, 1], legendary: ['LEGENDARY', '#ffb52e', 1.5, 1.5] };
+const LEGEND_SKINS = [['GOLD', '#d8a52a'], ['CHROME', '#c9d2e0'], ['ROSE GOLD', '#d98f7a'], ['NEON', '#36f0a0']];
+
+// ---------- chunky rounded UI primitives in the new style ----------
+function rvBox(x, y, w, h, fill = RV.navy, edge = RV.edge) {
+  rect(x + 1, y + h, w - 2, 2, 'rgba(0,0,0,0.45)');
+  rect(x + 1, y, w - 2, h, edge); rect(x, y + 1, w, h - 2, edge);
+  rect(x + 1, y + 1, w - 2, h - 2, fill); hline(x + 2, y + 1, w - 4, shade(fill, 0.12));
+}
+function rvBtn(label, x, y, w, h, o = {}) {
+  const hov = hovering(x, y, w, h), prs = pressing(x, y, w, h);
+  if (hov) ui.hoverAny = true;
+  const base = o.col || RV.navy2, face = prs ? shade(base, -0.12) : hov ? shade(base, 0.1) : base, dy = prs ? 1 : 0;
+  rect(x + 1, y + h, w - 2, 2, 'rgba(0,0,0,0.5)');
+  rect(x + 1, y + dy, w - 2, h, o.edge || RV.edgeHi); rect(x, y + 1 + dy, w, h - 2, o.edge || RV.edgeHi);
+  rect(x + 1, y + 1 + dy, w - 2, h - 2, face); hline(x + 2, y + 1 + dy, w - 4, shade(face, 0.22)); hline(x + 2, y + h - 2 + dy, w - 4, shade(face, -0.25));
+  const s = o.s || 1, tc = o.tc || '#ffffff', tw = (label ? measure(label, s) : 0) + (o.icon ? (label ? 11 : 8) : 0);
+  const cx = x + w / 2 - tw / 2, cy = y + Math.floor((h - 7 * s) / 2) + dy;
+  if (o.icon) icon(o.icon, cx, y + Math.floor((h - 8) / 2) + dy, tc);
+  if (label) text(label, cx + (o.icon ? 11 : 0), cy, tc, { s, shadow: 'rgba(0,0,0,0.55)' });
+  if (o.sel) { const c = RV.cyan, L = 5; for (const [bx, by, sx, sy] of [[x - 3, y - 3, 1, 1], [x + w + 2, y - 3, -1, 1], [x - 3, y + h + 2, 1, -1], [x + w + 2, y + h + 2, -1, -1]]) { hline(sx > 0 ? bx : bx - L + 1, by, L, c); vline(bx, sy > 0 ? by : by - L + 1, L, c); } }
+  if (o.badge) { rect(x + w - 6, y - 4, 8, 9, RV.gold); text('!', x + w - 2, y - 3, RV.ink, { align: 'center' }); }
+  const c = hit(x, y, w, h); if (c) audio.sfx('click'); return c;
+}
+function rvPill(x, y, w, ic, icCol, label, col) { rvBox(x, y, w, 13, '#121626', RV.edge); icon(ic, x + 3, y + 3, icCol); text(label, x + w - 4, y + 4, col, { align: 'right', s: 1 }); }
+
+// ---------- idle earnings: every car in the garage earns money every second ----------
+function earnRate(car) { const M = MODELS[car.model]; return 0.00224 * Math.pow(Math.max(1000, carValue(car)), 0.65) * (car.rarity === 'legendary' ? 1.5 : 1) * (M.nitro ? 1.5 : 1); }
+function garageRate() { return garageCars().reduce((a, c) => a + earnRate(c), 0); }
+function idleTick(dt) {
+  if (!S || !S.cars) return;
+  S.bank = (S.bank || 0) + garageRate() * dt;
+}
+function offlineEarnings() {
+  if (!S) return;
+  const now = Date.now(), last = S.lastSeen || now, sec = Math.min(4 * 3600, Math.max(0, (now - last) / 1000));
+  S.lastSeen = now;
+  if (sec > 60) { const g = garageRate() * sec * 0.5; S.bank = (S.bank || 0) + g; setTimeout(() => toast('WHILE YOU WERE AWAY: +' + fmt$(Math.round(g)) + ' READY TO COLLECT', RV.gold), 900); }
+}
+function collectBank() { const b = Math.floor(S.bank || 0); if (b < 1) return; S.cash += b; S.bank -= b; audio.sfx('cash'); toast('+' + fmt$(b) + ' COLLECTED', RV.green); saveGame(); }
+
+// ---------- top chrome shared by the three main screens ----------
+const RV_TABS = [['DEALERSHIP', 'car', () => dealerScene()], ['HOME', 'house', () => garageScene()], ['TUNE SHOP', 'wrench', () => tuneShopEntry()]];
+function tuneShopEntry() { const c = S.cars.find(q => q.id === S.homeCar) || garageCars()[0]; return c ? customizeScene(c) : garageScene(); }
+function rvTop(active, o = {}) {
+  // left: settings, daily jobs, sell
+  if (rvBtn('', 8, 6, 22, 16, { icon: 'gear' })) go(settingsScene(scene));
+  if (rvBtn('', 34, 6, 22, 16, { icon: 'check', badge: S.daily && S.daily.list.some(d => !d.done && d.p >= d.n) })) go(officeScene('daily'));
+  if (rvBtn('', 60, 6, 22, 16, { icon: 'coin', badge: S.offers && S.offers.length })) go(showroomScene());
+  // centre tabs
+  let x = 90; RV_TABS.forEach(([n, ic, fn]) => { const w = measure(n) + 20; if (rvBtn(n, x, 6, w, 16, { icon: ic, sel: active === n }) && active !== n) go(fn()); x += w + 5; });
+  // right: race, calendar (office), auction
+  if (rvBtn('', 302, 6, 22, 16, { icon: 'flag' })) go(levelsScene(S.homeCar));
+  if (rvBtn('', 328, 6, 22, 16, { icon: 'cal', badge: S.weekly && S.weekly.list.some(w => !w.done) && 0 })) go(officeScene('weekly'));
+  if (rvBtn('', 354, 6, 22, 16, { icon: 'cart' })) openAuction();
+  // resources
+  const lv = playerLevel(), f = (S.xp - xpForLevel(lv)) / (xpForLevel(lv + 1) - xpForLevel(lv));
+  rvBox(228, 27, 54, 13, '#121626'); text('LV', 232, 30, '#9aa3cc'); text(String(lv), 243, 30, RV.cyan); rect(252, 31, 26, 4, '#2a3050'); rect(252, 31, Math.round(26 * f), 4, RV.cyan);
+  rvPill(285, 27, 30, 'star', RV.gem, fmtK(S.rep), '#d8a8ff');
+  rvPill(318, 27, 58, 'coin', RV.gold, fmtK(S.cash), RV.gold);
+}
+function fmtK(n) { n = Math.floor(n); return n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 1 : 2) + 'M' : n.toLocaleString('en-US'); }
+function rvTitle(car, x = 10, y = 27) {
+  const M = MODELS[car.model], et = estimateET(car, 402), p = perf(car), cl = classOf(et);
+  text(M.make.toUpperCase(), x, y, '#8d96c2');
+  const nm = M.name.toUpperCase(), ns = measure(nm, 2) > 120 ? 1.5 : 2;
+  text(nm, x, y + 9 + (ns < 2 ? 2 : 0), '#ffffff', { s: ns, shadow: 'rgba(0,0,0,0.6)' });
+  let bx = x + measure(nm, ns) + 6;
+  rvBox(bx, y + 10, 36, 12, cl[2], shade(cl[2], 0.25)); text('CLASS ' + cl[1], bx + 18, y + 13, '#ffffff', { align: 'center', shadow: shade(cl[2], -0.5) });
+  bx += 42; text('1/4 MILE', bx, y + 13, '#8d96c2'); bx += measure('1/4 MILE') + 4;
+  text(et.toFixed(2) + ' S', bx, y + 11, RV.gold, { s: 1.5, shadow: '#5a3a00' }); bx += measure(et.toFixed(2) + ' S', 1.5) + 4;
+  text(Math.round(Math.min(p.vTop, Math.sqrt(2 * 402 * p.hp * 745.7 / p.wt * 0.55)) * 2.237) + ' MPH', bx, y + 13, '#8d96c2');
+}
+
+// ---------- backgrounds ----------
+let _rvBG = {};
+function bgCanvas(key, fn) { if (_rvBG[key]) return _rvBG[key]; const c = mkCanvas(W * RES, H * RES), g = c.getContext('2d'); g.scale(RES, RES); const keepT = T; T = g; try { fn(); } finally { T = keepT; } return (_rvBG[key] = c); }
+function rnd01(i) { const x = Math.sin(i * 127.1) * 43758.5453; return x - Math.floor(x); }
+function showroomBG() {
+  return bgCanvas('show', () => {
+    rect(0, 0, W, H, '#0a0e1c');
+    for (let y = 0; y < 130; y++) hline(0, y, W, mix('#060914', '#121a33', y / 130));
+    // distant towers with lit windows
+    for (let i = 0; i < 26; i++) { const bx = i * 16 - 6 + rnd01(i) * 6, bw = 12 + rnd01(i + 9) * 10, bh = 50 + rnd01(i + 3) * 80; rect(bx, 130 - bh, bw, bh, mix('#0d1326', '#141c36', rnd01(i + 5)));
+      for (let wy = 130 - bh + 4; wy < 126; wy += 4) for (let wx = bx + 2; wx < bx + bw - 2; wx += 3) if (rnd01(wx * 7 + wy) > 0.72) px(wx, wy, rnd01(wx + wy * 3) > 0.5 ? '#c9a24a' : '#6c86c8'); }
+    // glass wall: mullions + diagonal reflections
+    for (let x = 0; x < W; x += 64) { rect(x, 0, 3, 130, '#1a2240'); vline(x + 3, 0, 130, '#0a0e1c'); }
+    T.globalAlpha = 0.06; for (let k = -2; k < 8; k++) poly([[k * 60, 130], [k * 60 + 18, 130], [k * 60 + 98, 0], [k * 60 + 80, 0]], '#9fb6ff'); T.globalAlpha = 1;
+    rect(0, 0, 40, 132, '#11162a'); rect(36, 0, 3, 132, '#232b4a'); // left pillar
+    // floor
+    for (let y = 130; y < H; y++) hline(0, y, W, mix('#0f1428', '#070a14', (y - 130) / 86));
+    hline(0, 130, W, '#2a3560');
+    T.globalAlpha = 0.25; for (let x = -200; x < W + 200; x += 26) line(W / 2 + (x - W / 2) * 0.35, 131, x, H, '#22305a'); for (let y = 136, k = 4; y < H; y += k, k += 2) hline(0, y, W, '#1a2446'); T.globalAlpha = 1;
+    // neon sign
+    rvBox(128, -4, 158, 42, '#0c1022', '#1f2848');
+    text('PIXEL', 207, 3, '#ffffff', { s: 3, align: 'center', shadow: '#2b6cff' });
+    hline(158, 25, 98, RV.cyan); hline(158, 26, 98, '#1a6a90');
+    text('M O T O R S', 207, 29, RV.gold, { s: 1, align: 'center' });
+    // turntable
+    ellipse(214, 168, 140, 18, '#0b1022'); ellipse(214, 167, 136, 16, '#161d36'); ellipse(214, 166, 128, 13, '#1d2542');
+    T.globalAlpha = 0.9; for (let a = 0; a < Math.PI * 2; a += 0.06) { if (Math.floor(a * 10) % 3 === 0) continue; px(214 + Math.cos(a) * 136, 167 + Math.sin(a) * 16, Math.sin(a) > 0 ? RV.cyan : '#2c7a9a'); } T.globalAlpha = 1;
+    // NEW sign stand
+    rect(343, 104, 2, 72, '#9aa3cc'); ellipse(344, 177, 10, 3, '#5a6080');
+    rvBox(322, 72, 44, 46, '#e8ecf6', '#b8c0d8'); rect(324, 74, 40, 10, RV.gold); text('NEW', 344, 76, '#2a1a00', { align: 'center' });
+    for (let k = 0; k < 4; k++) hline(327, 88 + k * 5, 26 + (k % 2) * 8, '#8d96c2'); rect(327, 109, 34, 4, '#1a1f33');
+  });
+}
+function homeBG() {
+  return bgCanvas('home', () => {
+    for (let y = 0; y < H; y++) hline(0, y, W, mix('#161b2a', '#0c0f1a', y / H));
+    rect(0, 66, W, 3, '#232a40'); hline(0, 69, W, '#0a0d16');
+    for (let x = 0; x < W; x += 96) rect(x, 0, 2, 140, '#1d2336');
+    rect(0, 0, 34, 150, '#1b2132'); for (let k = 0; k < 9; k++) poly([[0, 96 + k * 8], [10, 96 + k * 8], [34, 72 + k * 8], [24, 72 + k * 8]], k % 2 ? '#e0a020' : '#1b1b20'); rect(0, 150, 34, 4, '#0c0f1a');
+    // spotlight cone
+    T.globalAlpha = 0.08; poly([[170, 0], [230, 0], [300, 160], [100, 160]], '#c9d4ff'); T.globalAlpha = 1;
+    // tool cabinet
+    rvBox(306, 92, 42, 56, '#1f4a5a', '#2a6070'); for (let k = 0; k < 6; k++) { hline(308, 100 + k * 8, 38, '#143440'); hline(321, 96 + k * 8, 12, '#9ad0dc'); }
+    // floor
+    for (let y = 150; y < H; y++) hline(0, y, W, mix('#12151f', '#06070c', (y - 150) / 66));
+    T.globalAlpha = 0.18; ellipse(200, 168, 150, 14, '#c9d4ff'); T.globalAlpha = 1;
+  });
+}
+
+// ---------- HOME ----------
+function garageScene() {
+  let t = 0, revT = -1, smoke = [], eng = null, sel = 0;
+  const pickCar = () => { const cs = garageCars(); if (!cs.length) return null; let c = cs.find(q => q.id === S.homeCar); if (!c) { c = cs[0]; S.homeCar = c.id; } return c; };
+  return {
+    enter() { audio.playMusic('garage'); offlineEarnings(); saveGame(); checkWeekly(); setTimeout(checkStreak, 500); },
+    leave() { if (eng) { eng.stop(); eng = null; } },
+    update(dt) {
+      t += dt; idleTick(dt);
+      for (const p of smoke) { p.x += p.vx * dt; p.y += p.vy * dt; p.r += dt * 6; p.a -= dt * 0.55; } smoke = smoke.filter(p => p.a > 0);
+      if (revT >= 0) {
+        revT += dt; const car = pickCar(); if (!car) return;
+        const pp = perf(car), rl = pp.rl, k = revT;
+        const idle = ENGINE_SOUNDS[soundProfile(car)].idle || 900, top = rl * 0.97, rise = Math.max(0.5, (top - idle) / 6500);
+        // like a real blip: quick climb, bounce off the limiter, snap shut with a whomp, settle to a lumpy idle
+        const rpm = k < 0.2 ? idle : k < 0.2 + rise ? idle + (top - idle) * ((k - 0.2) / rise) : k < 0.6 + rise ? top - (Math.floor(k * 18) % 2) * rl * 0.05 : Math.max(idle, top - (k - 0.6 - rise) * 15000);
+        const load = k > 0.2 && k < 0.6 + rise ? 1 : 0.1;
+        if (eng) eng.set(rpm, load, pp.cyl, pp.turbo ? Math.min(1, k) : 0, 0, 0);
+        if (load > 0.5 && Math.random() < 0.6) { const sp = buildCar(car), s = 1.6; smoke.push({ x: 150 + (sp.exX - 2) * 1.6, y: 158 - (GROUND - sp.exY) * 1.6, vx: -30 - Math.random() * 30, vy: -8 - Math.random() * 10, r: 2, a: 0.55 }); }
+        if (k > 1.9 + rise) { revT = -1; if (eng) { eng.stop(); eng = null; } }
+      }
+      if (S.cars.length && Math.floor(t) % 15 === 0 && t % 1 < dt) saveGame();
+    },
+    draw() {
+      T.drawImage(homeBG(), 0, 0, W, H);
+      const car = pickCar();
+      if (car) {
+        drawCar(car, 150, 158, { s: 1.6, shadowA: 0.6 });
+      } else text('NO CARS - VISIT THE DEALERSHIP', 200, 110, '#8d96c2', { align: 'center' });
+      for (const p of smoke) { T.globalAlpha = Math.max(0, p.a); disc(p.x, p.y, p.r, '#c9ced8'); T.globalAlpha = 1; }
+      rvTop('HOME');
+      if (car) {
+        rvTitle(car);
+        // stats panel
+        const p = perf(car), et = estimateET(car, 402);
+        rvBox(10, 52, 138, 82);
+        const launch = Math.max(1.4, et * 0.155);
+        [['bolt', 'POWER', p.hp + ' HP', p.hp / 1500], ['weight', 'WEIGHT', fmtN(p.wt) + ' KG', p.wt / 3000], ['tire', 'GRIP', (p.grip || p.trac / (p.wt * 9.81)).toFixed(2) + ' G', (p.trac / (p.wt * 9.81)) / 2.2], ['flag', 'LAUNCH', launch.toFixed(2) + ' S', 1 - (launch - 1.3) / 2.5]].forEach(([ic, n, v, f], i) => {
+          const y = 57 + i * 19; icon(ic, 15, y, '#8d96c2'); text(n, 27, y + 1, '#c9ced8'); text(v, 143, y, '#ffffff', { align: 'right', s: 1.2 });
+          for (let k = 0; k < 30; k++) rect(27 + k * 4, y + 11, 3, 3, k < Math.round(clamp(f, 0.03, 1) * 30) ? RV.cyan : '#243052');
+        });
+        // car switcher + collect
+        const cs = garageCars();
+        if (cs.length > 1) { if (rvBtn('', 10, 140, 18, 14, { icon: 'left' })) { const i = cs.indexOf(car); S.homeCar = cs[(i - 1 + cs.length) % cs.length].id; } if (rvBtn('', 32, 140, 18, 14, { icon: 'right' })) { const i = cs.indexOf(car); S.homeCar = cs[(i + 1) % cs.length].id; } text((cs.indexOf(car) + 1) + '/' + cs.length, 56, 144, '#8d96c2'); }
+        const b = Math.floor(S.bank || 0);
+        if (rvBtn('COLLECT ' + fmt$(b), 228, 44, 148, 15, { col: b ? '#c07a10' : '#3a3f60', edge: b ? '#ffb52e' : RV.edgeHi, icon: 'coin' })) collectBank();
+        text('GARAGE EARNS ' + '$' + garageRate().toFixed(2) + '/S', 376, 63, '#5fd38a', { align: 'right' });
+        // bottom buttons
+        if (rvBtn('CARS', 238, 186, 46, 18, { icon: 'car' })) go(carScene(car));
+        if (rvBtn('REV', 288, 186, 40, 18, { icon: 'sound' }) && revT < 0) { audio.unlock(); revT = 0; if (eng) eng.stop(); eng = audio.engine(1, soundProfile(car)); startSfx(car); }
+        if (rvBtn('RACE', 332, 182, 46, 24, { icon: 'flag', col: '#1fb85a', edge: '#5ff09a', s: 1.5 })) go(levelsScene(car.id));
+      } else if (rvBtn('DEALERSHIP', 150, 150, 90, 20, { icon: 'tag', col: '#1fb85a' })) go(dealerScene());
+    },
+  };
+}
+
+// ---------- DEALERSHIP: brand-new cars on the turntable ----------
+const _newCars = {};
+function newCar(id) {
+  if (_newCars[id]) return _newCars[id];
+  const c = { id: 'preview_' + id, model: id, seed: 7, look: Object.assign({ paint: '#d8322e', tint: 1 }, MODELS[id].stock || {}, MODELS[id].nitro ? {} : { rim: 'turbine', rimCol: '#2b2d35' }), comp: {}, up: {}, mileage: 0, dirt: 0 };
+  for (const cc of COMPS) c.comp[cc.id] = 1;
+  return (_newCars[id] = c);
+}
+function dealerList() { return MODEL_IDS.filter(id => !MODELS[id].noShop || MODELS[id].nitro).sort((a, b) => MODELS[a].price - MODELS[b].price); }
+function dealerScene() {
+  const list = dealerList();
+  let sel = Math.max(0, list.findIndex(id => MODELS[id].price > S.cash) - 1), scroll = Math.max(0, sel - 3), t = 0, drag = null;
+  return {
+    enter() { audio.playMusic('menu'); },
+    update(dt) { t += dt; idleTick(dt); },
+    draw() {
+      T.drawImage(showroomBG(), 0, 0, W, H);
+      const id = list[sel], car = newCar(id), M = MODELS[id];
+      markSeen && S.seen && (S.seen[id] = 1);
+      drawCar(car, 136, 164, { s: 1.6, shadowA: 0.7 });
+      rvTop('DEALERSHIP');
+      rvTitle(car);
+      // list
+      rvBox(10, 52, 136, 156);
+      text('DEALERSHIP', 16, 57, '#ffffff', { s: 1.2 }); text(garageCars().length + '/' + capacity() + ' SLOTS', 140, 58, '#8d96c2', { align: 'right' });
+      const rows = 6, rh = 20;
+      scroll = clamp(scroll, 0, Math.max(0, list.length - rows));
+      for (let i = 0; i < rows; i++) {
+        const k = scroll + i, mid = list[k]; if (!mid) break;
+        const y = 69 + i * rh, MM = MODELS[mid], ok = S.cash >= MM.price;
+        if (rvBtn('', 15, y, 122, 17, { sel: k === sel })) { sel = k; }
+        text(MM.name.toUpperCase().slice(0, 12), 20, y + 5, '#e8ecff', { s: 1 });
+        text(fmtK(MM.price).replace(/^/, '$'), 133, y + 5, ok ? RV.green : RV.red, { align: 'right' });
+      }
+      // scrollbar
+      const sh = 118 * rows / list.length; rect(141, 69, 2, 118, '#1a2040'); rect(141, 69 + 118 * scroll / list.length, 2, sh, '#5a6494');
+      if (rvBtn('', 15, 191, 58, 13, { icon: 'left' })) { scroll = clamp(scroll - rows, 0, Math.max(0, list.length - rows)); sel = scroll; } if (rvBtn('', 79, 191, 58, 13, { icon: 'right' })) { scroll = clamp(scroll + rows, 0, Math.max(0, list.length - rows)); sel = scroll; }
+      
+      if (keyP('ArrowDown')) sel = Math.min(list.length - 1, sel + 1); if (keyP('ArrowUp')) sel = Math.max(0, sel - 1);
+      if (sel < scroll) scroll = sel; if (sel >= scroll + rows) scroll = sel - rows + 1;
+      // buy
+      const need = M.price - S.cash;
+      if (need > 0) rvBtn('NEED ' + fmt$(need), 262, 184, 116, 18, { tc: RV.red, icon: 'coin' });
+      else if (rvBtn('BUY ' + fmt$(M.price), 262, 184, 116, 18, { col: '#1fb85a', edge: '#5ff09a', icon: 'coin' })) {
+        if (!hasRoom()) { toast('GARAGE FULL - SELL A CAR OR UPGRADE PARKING', RV.red); audio.sfx('error'); }
+        else {
+          const c = makeCar(id, 'dealer'); for (const cc of COMPS) if (c.comp[cc.id] !== undefined) c.comp[cc.id] = 1; c.mileage = 0; c.dirt = 0; delete c.secret; Object.assign(c.look, car.look);
+          c.paid = M.price; S.cash -= M.price; S.cars.push(c); S.homeCar = c.id; markSeen(id); ev('buy'); audio.sfx('buy'); saveGame();
+          toast('NEW ' + carName(c).toUpperCase() + ' IN YOUR GARAGE!', RV.green);
+        }
+      }
+    },
+  };
+}
+
+// ---------- AUCTION HOUSE overlay: a car rolls in every 5 seconds ----------
+let _auc = null;
+function aucCar() {
+  const pool = MODEL_IDS.filter(id => !MODELS[id].noShop && MODELS[id].price <= Math.max(60000, S.cash * 3 + 50000));
+  const id = pick(pool.length ? pool : MODEL_IDS.filter(id => !MODELS[id].noShop)), r = Math.random(), rar = r < 0.12 ? 'legendary' : r < 0.45 ? 'epic' : 'rare';
+  const c = makeCar(id, 'dealer'); for (const cc of COMPS) if (c.comp[cc.id] !== undefined) c.comp[cc.id] = 1; c.mileage = Math.round(rnd(0, 4000)); c.dirt = 0; delete c.secret; c.rarity = rar;
+  let name = MODELS[id].name.toUpperCase();
+  if (rar === 'legendary') { const sk = pick(LEGEND_SKINS); c.look.paint = sk[1]; c.skin = sk[0]; name = sk[0] + ' ' + name; }
+  const price = Math.round(MODELS[id].price * RARITY[rar][2] / 1000) * 1000;
+  return { car: c, name, price, rar, t: 0 };
+}
+function openAuction() {
+  if (!_auc) _auc = { list: [aucCar(), aucCar(), aucCar()], next: 5 };
+  dialog({ custom: true, w: 312, h: 168, draw: drawAuction, update(dt) {
+    _auc.next -= dt; idleTick(dt);
+    for (const a of _auc.list) a.t += dt;
+    if (_auc.next <= 0) { _auc.next = 5; _auc.list.unshift(aucCar()); if (_auc.list.length > 4) _auc.list.pop(); audio.sfx('whoosh'); }
+  } });
+}
+function drawAuction(d) {
+  T.globalAlpha = 0.55; rect(0, 0, W, H, '#05060c'); T.globalAlpha = 1;
+  const x = 36, y = 24, w = 312, h = 172;
+  rvBox(x, y, w, h, '#141a2c', RV.edgeHi);
+  text('AUCTION HOUSE', x + 8, y + 7, '#ffffff', { s: 1.5 });
+  text('A CAR ROLLS BY EVERY 5 S - FIRST TO BUY IT GETS IT', x + 8, y + 20, '#8d96c2');
+  if (rvBtn('', x + w - 20, y + 5, 14, 13, { icon: 'x' }) || keyP('Escape')) { ui.modal = null; return; }
+  rect(x + w - 70, y + 7, 46, 9, '#232a44'); text('NEXT ' + Math.ceil(_auc.next) + 'S', x + w - 47, y + 8, '#c9ced8', { align: 'center' });
+  _auc.list.forEach((a, i) => {
+    const ry = y + 32 + i * 32, R = RARITY[a.rar];
+    rect(x + 6, ry, w - 12, 29, i % 2 ? '#181f33' : '#1b2238'); rect(x + 6, ry, 2, 29, R[1]);
+    T.save(); T.beginPath(); T.rect(x + 9, ry, 90, 29); T.clip();
+    const slide = Math.max(0, 1 - a.t * 2.5); drawCar(a.car, x + 4 - slide * 90, ry + 28, { s: 0.85, noShadow: true }); T.restore();
+    text(R[0], x + 104, ry + 3, R[1]); text(a.name.slice(0, 18), x + 104, ry + 11, '#ffffff', { s: 1.2 });
+    text(fmt$(a.price), x + 104, ry + 21, RV.red); text('EARNS $' + earnRate(a.car).toFixed(2) + '/S', x + 112 + measure(fmt$(a.price)), ry + 21, RV.red);
+    const ok = S.cash >= a.price;
+    if (rvBtn('BUY', x + w - 52, ry + 6, 42, 17, { col: ok ? '#2a3a60' : '#2a2f48', tc: ok ? '#ffffff' : '#7d8099' })) {
+      if (!ok) { toast('NOT ENOUGH CASH', RV.red); audio.sfx('error'); }
+      else if (!hasRoom()) { toast('GARAGE FULL', RV.red); audio.sfx('error'); }
+      else { a.car.paid = a.price; S.cash -= a.price; S.cars.push(a.car); markSeen(a.car.model); ev('buy'); audio.sfx('buy'); _auc.list.splice(i, 1); saveGame(); toast('BOUGHT ' + a.name + '!', RV.green); }
+    }
+  });
+  text('YOUR GARAGE EARNS ' + '$' + garageRate().toFixed(2) + '/S - ' + garageCars().length + '/' + capacity() + ' SLOTS', x + 8, y + h - 12, '#5fd38a');
 }
 
 }
