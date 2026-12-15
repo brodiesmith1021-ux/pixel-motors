@@ -286,6 +286,7 @@ const SCREENS = {
         const r2 = room;
         const active = r2.players.filter(p => p.connected);
         $('#q-players').textContent = `${r2.submittedCount}/${active.length}`;
+        if (!me.allIn && active.length > 1 && r2.submittedCount >= active.length) { me.allIn = true; const d = document.createElement('div'); d.className = 'all-in'; d.textContent = 'ALL IN!'; screenEl.appendChild(d); sfx('go'); setTimeout(() => d.remove(), 1400); }
         if (r2.youSubmitted) {
           form.classList.add('hidden');
           const waiting = active.filter(p => !p.submitted).length;
@@ -317,7 +318,7 @@ const SCREENS = {
   // ------------------------------------------------ shot reveal
   reveal() {
     screenEl.innerHTML = `
-      <div class="hud"><span class="pill">ROUND: <b>${room.round}/${room.totalRounds}</b></span><span class="pill" id="rv-count"></span><span class="pill"><span data-icon="people"></span><b>${room.players.length}</b></span></div>
+      <div class="hud"><span class="pill">ROUND: <b>${room.round}/${room.totalRounds}</b></span><span class="pill" id="rv-count"></span><span class="pill"><span data-icon="people"></span><b>${room.players.length}</b></span><button class="btn btn-navy btn-sm skip-btn" data-action="skip" id="rv-skip">SKIP ▸▸</button></div>
       <div class="reveal">
         <div>
           <div class="stage px"><canvas id="shot"></canvas></div>
@@ -337,13 +338,27 @@ const SCREENS = {
       if (ev === 'goal' || ev === 'legendGoal') { arena.excite = 1; arena.flash = ev === 'legendGoal' ? 1 : 0.5; }
       if (ev === 'post') arena.excite = 0.6;
     };
-    const renderFeed = () => {
+    let lastOrder = null;
+    const renderFeed = (finished = false) => {
+      const shown = i => i < cur || (i === cur && ptsShown) || finished;
+      // live standings: everyone's total minus the points still to be revealed this round
+      const pending = {}; results.forEach((r, i) => { if (!shown(i)) pending[r.playerId] = (pending[r.playerId] || 0) + r.points; });
+      const before = {}; results.forEach(r => { before[r.playerId] = (r.total ?? 0) - r.points; });
+      const stand = room.players.map(p => ({ ...p, live: p.score - (pending[p.id] || 0), gain: (p.score - (pending[p.id] || 0)) - (before[p.id] ?? p.score) })).sort((a, b) => b.live - a.live);
+      const order = stand.map(p => p.id).join(',');
+      const moved = lastOrder && lastOrder !== order ? new Map(lastOrder.split(',').map((id, k) => [id, k])) : null;
+      lastOrder = order;
       $('#feed').innerHTML = '<b>SHOTS</b>' + results.map((r, i) => {
-        const done = i < cur || (i === cur && ptsShown);
-        return `<div class="row ${i > cur ? 'pending' : ''} ${i === cur ? 'now' : ''}"><canvas data-av="${avAttr(r.avatar)}" style="width:24px;height:24px"></canvas><span class="a">${esc(r.name)}${done ? ` · <span class="tier-${r.tier}">${esc(r.display || r.text || '—')}</span>` : ''}</span><span class="p tier-${done ? r.tier : 'miss'}">${done ? '+' + r.points : '?'}</span></div>`;
-      }).join('');
+        const done = shown(i);
+        return `<div class="row ${i > cur && !finished ? 'pending' : ''} ${i === cur && !finished ? 'now' : ''}"><canvas data-av="${avAttr(r.avatar)}" style="width:24px;height:24px"></canvas><span class="a">${esc(r.name)}${done ? ` · <span class="tier-${r.tier}">${esc(r.display || r.text || '—')}</span>` : ''}</span><span class="p tier-${done ? r.tier : 'miss'}">${done ? '+' + r.points : '?'}</span></div>`;
+      }).join('') + `<b class="st-h">STANDINGS</b><div class="standings">${stand.map((p, k) => {
+        const up = moved && moved.has(p.id) && moved.get(p.id) > k;
+        return `<div class="srow ${p.id === S().id ? 'me' : ''} ${up ? 'up' : ''}"><span class="rk">${k === 0 ? icon('crown', 16) : k + 1}</span><span class="a">${esc(p.name)}</span>${p.gain > 0 ? `<span class="gain">+${p.gain}</span>` : ''}<span class="tot">${fmt(p.live)}</span></div>`;
+      }).join('')}</div>` + (finished ? `<div class="next-up">${room.round >= room.totalRounds ? 'FINAL RESULTS NEXT…' : 'NEXT QUESTION COMING UP…'}</div>` : '');
       paintAll($('#feed'));
     };
+    let finishedShown = false;
+    const total = durs.reduce((a, b) => a + b, 0);
     const setShooter = i => {
       const r = results[i];
       paintAvatar($('#sh-av'), r.avatar);
@@ -361,21 +376,28 @@ const SCREENS = {
       if (r.playerId === S().id && r.tier === 'legendary') toast('YOU WENT BAR DOWN!', 'good');
     };
     const me = {
-      update() {},
+      update() {
+        const humans = room.players.filter(p => !p.isBot && p.connected).length;
+        const b = $('#rv-skip'); if (!b) return;
+        b.textContent = room.youSkipped ? (humans > 1 ? `WAITING ${room.skipVotes || 0}/${humans}` : 'SKIPPING…') : humans > 1 ? `SKIP ▸▸ ${room.skipVotes || 0}/${humans}` : 'SKIP ▸▸';
+        b.disabled = !!room.youSkipped;
+      },
       frame(now) {
         if (!results.length) return;
+        if (!finishedShown && net.serverNow() - startAt >= total) { finishedShown = true; ptsShown = true; renderFeed(true); }
         let el = net.serverNow() - startAt, i = 0;
         while (i < durs.length - 1 && el >= durs[i]) { el -= durs[i]; i++; }
         if (i !== cur) {
           cur = i; ptsShown = false;
           const goalie = results.length > 1 ? results[(i + 1) % results.length].avatar : null;
           scene.play(results[i], { elapsed: Math.max(0, el) * speed, speed, goalieAvatar: goalie, onEvent });
-          setShooter(i); renderFeed();
+          setShooter(i); if (!finishedShown) renderFeed();
         }
         scene.frame(now);
         if (!ptsShown && scene.frac >= scene.P.title) { ptsShown = true; revealPts(cur); renderFeed(); }
       },
     };
+    me.update();
     return me;
   },
 
@@ -424,6 +446,7 @@ const SCREENS = {
     const rw = recorded.get(key);
     const top = [st[1], st[0], st[2]];
     const mine = st.find(s => s.id === myId);
+    const hl = highlights(r.final);
     screenEl.innerHTML = `
       <div class="final">
         <h2>${mine && mine.place === 1 && st.length > 1 ? 'YOU WIN!' : 'FINAL HORN'}</h2>
@@ -435,6 +458,10 @@ const SCREENS = {
           ${mine ? `<div class="panel reward"><div class="small">BEST SHOT</div><div class="v">${mine.stats.best || 0}</div><div class="small muted">${esc(mine.stats.bestAnswer || '')}</div></div>` : ''}
         </div>
         ${rw && !rw.counted ? '<p class="small muted">Wins and streaks only count in matches against other real players.</p>' : ''}` : ''}
+        ${hl.length ? `<div class="final-hl">
+          <div class="panel potg"><div class="potg-h">PLAY OF THE GAME</div><div class="stage"><canvas id="potg"></canvas></div><div class="potg-cap" id="potg-cap"></div></div>
+          <div class="panel hl-list"><b>HIGHLIGHT REEL</b>${hl.map((h, k) => `<div class="row"><span class="rk">${k + 1}</span><canvas data-av="${avAttr(h.avatar)}" style="width:24px;height:24px"></canvas><span class="a">${esc(h.name)} · <span class="tier-${h.tier}">${esc(h.display || h.text)}</span><span class="small muted"> R${h.round}</span></span><span class="badge ${h.tier}">${TIER_BY_ID[h.tier].shot}</span><span class="p tier-${h.tier}">+${h.points}</span><button class="replay" data-action="hl" data-i="${k}" title="Replay">▶</button></div>`).join('')}</div>
+        </div>` : ''}
         <div class="board panel"><table class="table"><tbody>${st.map(p => `<tr class="${p.id === myId ? 'me' : ''}"><td class="rk">${p.place}</td><td class="av"><canvas data-av="${avAttr(p.avatar, p.isBot)}"></canvas></td><td class="nm">${esc(p.name)}${p.isBot ? ' <span class="badge cpu">CPU</span>' : ''}${p.connected === false ? ' <span class="small muted">(left)</span>' : ''}</td><td class="ans ans-col small">${(p.stats.legendary || 0)} BAR DOWN · ${(p.stats.epic || 0)} TOP SHELF</td><td class="tot">${fmt(p.score)}</td></tr>`).join('')}</tbody></table></div>
         <div class="row" id="final-actions" style="display:flex;gap:14px;flex-wrap:wrap;justify-content:center"></div>
         <p class="small muted" id="final-note"></p>
@@ -452,6 +479,22 @@ const SCREENS = {
       },
     };
     me.update();
+    if (hl.length) {
+      const sc = new ShotScene($('#potg')); sc.reduceMotion = S().settings.reduceMotion;
+      let k = -1, holdUntil = 0;
+      const next = () => {
+        k = (k + 1) % Math.min(3, hl.length); const h = hl[k];
+        sc.play(h, { goalieAvatar: (hl[k + 1] || hl[0]).avatar });
+        $('#potg-cap').innerHTML = `<b>${esc(h.name)}</b> — “${esc(h.display || h.text)}” <span class="tier-${h.tier}">+${h.points}</span><div class="small muted">ROUND ${h.round}: ${esc(h.question)}</div>`;
+        holdUntil = 0;
+      };
+      next();
+      me.frame = now => {
+        if (!$('#potg')) return;
+        sc.frame(now);
+        if (sc.done) { if (!holdUntil) holdUntil = now + 1600; else if (now > holdUntil) next(); }
+      };
+    }
     arena.excite = 1;
     if (mine && mine.place === 1) { playOrgan(); crowdSwell(0.5, 2); }
     return me;
@@ -776,10 +819,18 @@ function openShop() {
   render();
 }
 
+// the best shots of a finished match, best first
+function highlights(final) {
+  if (!final?.history) return [];
+  const all = [];
+  for (const h of final.history) for (const r of h.results || []) if (r.valid && r.points > 0) all.push({ ...r, round: h.round, question: h.question?.text || '' });
+  return all.sort((a, b) => b.points - a.points).slice(0, 5);
+}
+
 // replay a shot from the scoreboard
-function openReplay(i) {
-  const r = room?.results?.[i]; if (!r) return;
-  const all = room.results;
+function openReplay(i, list = room?.results) {
+  const r = list?.[i]; if (!r) return;
+  const all = list;
   const m = openModal(`${head('SHOT REPLAY')}<div class="stage"><canvas id="rp"></canvas></div><p style="text-align:center"><b>${esc(r.name)}</b> — “${esc(r.text || '—')}” <span class="tier-${r.tier}">+${r.points}</span></p><button class="btn btn-blue btn-block" id="rp-again">REPLAY AGAIN</button>`, { wide: true, frame: now => sc.frame(now) });
   const sc = new ShotScene($('#rp', m.el)); sc.reduceMotion = S().settings.reduceMotion;
   const go = () => sc.play(r, { goalieAvatar: all.length > 1 ? all[(i + 1) % all.length].avatar : null, onEvent: e => sfx(e) });
@@ -815,6 +866,8 @@ const actions = {
   kick(el) { net.act('kick', { id: el.dataset.id }); },
   set(el) { net.act('settings', { settings: { [el.dataset.k]: Number(el.dataset.v) } }); },
   replay(el) { openReplay(Number(el.dataset.i)); },
+  hl(el) { const h = highlights(room?.final); openReplay(Number(el.dataset.i), h); },
+  skip() { net.act('skip'); },
   'to-lobby'() { net.act('lobby'); },
   again() { net.act('lobby'); net.act('start'); },
 };

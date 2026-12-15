@@ -92,6 +92,7 @@ export class Arena {
     const xL = y => W * 0.06 + ((y - iceTop) / (H - iceTop)) * (-W * 0.61);
     const xR = y => W * 0.94 + ((y - iceTop) / (H - iceTop)) * (W * 0.61);
     const hline = (z, col, th) => { const y = Math.round(yAt(z)); const t = Math.max(1, Math.round(th * (0.4 + z))); rect(g, xL(y), y, xR(y) - xL(y), t, col); };
+    this.iceTop = iceTop; this.yAt = yAt; this.xL = xL; this.xR = xR;
     hline(0.06, '#d0313c', 1);          // far goal line
     hline(0.26, '#2a54c9', 2);          // far blue line
     hline(0.47, '#d0313c', 3);          // centre red line
@@ -185,6 +186,7 @@ export class Arena {
     // jumbotron text scroll
     const jx = Math.round(W / 2 - 18), jy = this.horizon - 13;
     for (let i = 0; i < 6; i++) { const on = (Math.floor(t * 4) + i) % 6 < 4; rect(g, jx + 4 + i * 5, jy + 2, 3, 3, on ? (this.excite > 0.5 ? '#ffd23f' : '#58a6ff') : '#0b1336'); }
+    if (!this.reduceMotion) this.drawIce(g, t, dt);
     // crowd
     const ex = this.excite;
     for (const p of this.crowd) {
@@ -208,6 +210,50 @@ export class Arena {
     if (this.flash > 0) { g.fillStyle = `rgba(255,220,120,${this.flash * 0.35})`; g.fillRect(0, 0, W, H); this.flash = Math.max(0, this.flash - dt * 1.5); }
     this.excite = Math.max(0.08, this.excite - dt * 0.12);
   }
+}
+
+// small sprites on the rink: a Zamboni resurfacing the ice and a few skaters doing laps
+Arena.prototype.drawIce = function (g, t, dt) {
+  const W = this.W;
+  // Zamboni: crosses the rink at mid-depth, leaving a glossy wet strip that slowly dries
+  const lap = 26, ph = (t % lap) / lap, dir = Math.floor(t / lap) % 2 ? -1 : 1;
+  const z = 0.36 + (Math.floor(t / lap) % 3) * 0.12;
+  const y = Math.round(this.yAt(z)), xl = this.xL(y), xr = this.xR(y);
+  const sc = 0.7 + z * 1.4;
+  const x = dir > 0 ? xl - 20 + (xr - xl + 40) * ph : xr + 20 - (xr - xl + 40) * ph;
+  this.wet = (this.wet || []).filter(w => (w.a -= dt * 0.05) > 0);
+  if (!this.lastWet || Math.abs(x - this.lastWet) > 2) { this.lastWet = x; if (x > xl && x < xr) this.wet.push({ x: Math.round(x - dir * 8 * sc), y: y + Math.round(1 * sc), w: Math.ceil(3 * sc), h: Math.max(1, Math.round(2 * sc)), a: 1 }); }
+  for (const w of this.wet) { g.globalAlpha = w.a * 0.55; rect(g, w.x, w.y, w.w, w.h, '#ffffff'); g.globalAlpha = w.a * 0.25; rect(g, w.x, w.y + w.h, w.w, 1, '#9cc0f0'); }
+  g.globalAlpha = 1;
+  if (x > xl - 24 && x < xr + 24) drawZamboni(g, Math.round(x), y, sc, dir, t);
+  // skaters gliding in loops
+  for (let i = 0; i < 3; i++) {
+    const a = t * (0.35 + i * 0.07) + i * 2.1;
+    const zz = 0.2 + 0.18 * (1 + Math.sin(a)) * 0.5 + i * 0.1;
+    const yy = Math.round(this.yAt(zz)), cx = W / 2 + Math.cos(a) * W * (0.22 + i * 0.05);
+    const s = 0.6 + zz * 1.2, stride = Math.sin(t * 8 + i) > 0 ? 1 : 0;
+    const col = ['#c8102e', '#1f4fd8', '#1f8a46'][i];
+    g.globalAlpha = 0.25; rect(g, cx - 2 * s, yy, 4 * s, 1, '#3b5590'); g.globalAlpha = 1;
+    rect(g, cx - s, yy - 6 * s, 2 * s, 3 * s, col);            // jersey
+    rect(g, cx - s * 0.7, yy - 7.6 * s, 1.5 * s, 1.6 * s, '#10173a'); // helmet
+    rect(g, cx - s + stride, yy - 3 * s, s, 3 * s, '#10173a');   // legs
+    rect(g, cx + (1 - stride) * s * 0.5, yy - 3 * s, s, 3 * s, '#10173a');
+    rect(g, cx + (Math.sin(a) > 0 ? s : -3 * s), yy - 1, 3 * s, 1, '#c79a5a'); // stick
+  }
+};
+
+function drawZamboni(g, x, y, s, dir, t) {
+  const w = Math.round(16 * s), h = Math.round(8 * s), x0 = x - w / 2, y0 = y - h;
+  g.globalAlpha = 0.25; rect(g, x0, y, w, Math.max(1, s), '#33497e'); g.globalAlpha = 1;
+  rect(g, x0, y0 + h * 0.25, w, h * 0.65, '#f4f7fd');                       // body
+  rect(g, x0, y0 + h * 0.5, w, Math.max(1, h * 0.14), '#1f4fd8');           // stripe
+  const cab = dir > 0 ? x0 + w * 0.55 : x0 + w * 0.12;
+  rect(g, cab, y0 - h * 0.15, w * 0.33, h * 0.42, '#c8d8ee');                // cab
+  rect(g, cab + w * 0.06, y0 - h * 0.05, w * 0.2, h * 0.22, '#5a7bbf');      // window
+  rect(g, cab + w * 0.11, y0 - h * 0.02, Math.max(1, s * 1.5), Math.max(1, s * 1.5), '#f1c7a3'); // driver
+  rect(g, dir > 0 ? x0 + w : x0 - s * 2, y0 + h * 0.6, s * 2, h * 0.3, '#8a93b8'); // conditioner at the back
+  for (const wx of [0.2, 0.75]) rect(g, x0 + w * wx - s, y - s * 2, s * 2.4, s * 2.2, '#10173a');
+  if (Math.floor(t * 3) % 2) rect(g, cab + w * 0.15, y0 - h * 0.3, Math.max(1, s), Math.max(1, s), '#ffb020'); // beacon
 }
 
 function person(R, x, y, s) {

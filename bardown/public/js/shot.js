@@ -3,13 +3,14 @@
 //   miss → WIDE!, common → BLOCKED!, uncommon → GLOVE SAVE!, rare → POST!, epic → TOP SHELF!, legendary → BAR DOWN!
 // The whole animation is a function of elapsed time, so every client plays the same shot
 // at the same moment (the server schedules the reveal).
-import { makeCanvas, rect, ellipse, line, poly, bandGradient, pixelText, rng, lerp, clamp, ease, shade } from './pixel.js';
+import { makeCanvas, rect, ellipse, ring, line, poly, bandGradient, pixelText, rng, lerp, clamp, ease, shade } from './pixel.js';
 import { renderSkater, SKATER_POSES as SP, mixPose, renderGoalie, GOALIE_POSES as GP, mixGoalie, drawNetBack, drawNetFront, NET, drawPuck, SK_W, GO_W } from './sprites.js';
 import { drawCrowdRows } from './arena.js';
 import { look as resolveLook } from './cosmetics.js';
 import { SHOT_MS, TIER_BY_ID } from '../shared/scoring.js';
 
 export const SCENE_W = 320, SCENE_H = 180;
+const OUT = 2; // the display canvas is 2x the scene so the camera can pan/zoom smoothly and the HUD stays crisp
 const SKX = 8, SKY = 56;                  // skater sprite origin in scene
 const GOX = 190 - GO_W / 2, GOY = 130 - 66; // goalie sprite origin in scene
 const RELEASE = [SKX + 122, SKY + 106];
@@ -49,7 +50,7 @@ function badgeImg(tier) {
   }
   return badgeCache[tier];
 }
-export function resetTitleCache() { for (const k in titleCache) delete titleCache[k]; for (const k in badgeCache) delete badgeCache[k]; }
+export function resetTitleCache() { for (const k in titleCache) delete titleCache[k]; for (const k in badgeCache) delete badgeCache[k]; textCache.clear(); }
 
 function hashStr(s) { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 
@@ -127,7 +128,9 @@ function plan(result) {
   const R = rng(hashStr(result.playerId + '|' + result.text + '|' + result.points) || 1);
   const n = NET;
   const P = { tier, dur: SHOT_MS[tier], windup: [0.16, 0.34], strike: [0.34, 0.39], release: 0.38, impact: 0.52, title: 0.5 };
-  if (tier === 'legendary') Object.assign(P, { windup: [0.1, 0.3], strike: [0.3, 0.335], release: 0.33, impact: 0.5, title: 0.56, goal: 0.56 });
+  if (tier === 'legendary') Object.assign(P, { windup: [0.1, 0.3], strike: [0.3, 0.335], release: 0.33, impact: 0.5, title: 0.6, goal: 0.6 });
+  P.hitstop = { miss: 0.012, common: 0.025, uncommon: 0.02, rare: 0.03, epic: 0, legendary: 0.05 }[tier];
+  P.R = R;
   // where the puck goes
   switch (tier) {
     case 'miss': {
@@ -196,10 +199,63 @@ function sampleTrack(track, t, poses, mixer) {
   return mixer(poses[a], poses[nxt[0]], ease.inOut(f));
 }
 
+// ---------------------------------------------------------------- camera
+// Keyframes [frac, centreX, centreY, zoom] in scene pixels: follow the skater in, then swing to the net.
+function camKeys(P) {
+  const [tx, ty] = P.target;
+  if (P.tier === 'legendary') return [
+    [0, 108, 104, 1.2], [P.windup[0], 122, 102, 1.16], [P.release - 0.02, 150, 96, 1.3],
+    [P.impact - 0.03, tx, ty + 14, 1.5], [P.impact + 0.07, tx, ty + 16, 1.46],
+    [P.goal, 182, 96, 1.2], [P.title + 0.05, 165, 92, 1.0], [1, 160, 90, 1.0],
+  ];
+  const hx = P.tier === 'miss' ? lerp(176, tx, 0.55) : lerp(185, tx, 0.4);
+  const hy = P.tier === 'miss' ? lerp(96, ty, 0.35) : lerp(96, ty, 0.25);
+  return [
+    [0, 108, 104, 1.2], [P.windup[0], 126, 101, 1.15], [P.release, 150, 98, 1.12],
+    [P.impact, hx, hy, 1.32], [P.impact + 0.1, hx - 4, hy + 2, 1.24], [P.title + 0.1, 166, 94, 1.06], [1, 162, 92, 1.03],
+  ];
+}
+function sampleCam(keys, f) {
+  let i = 0; while (i < keys.length - 1 && f >= keys[i + 1][0]) i++;
+  const a = keys[i], b = keys[i + 1];
+  if (!b) return a.slice(1);
+  const k = ease.inOut(clamp((f - a[0]) / Math.max(0.0001, b[0] - a[0]), 0, 1));
+  return [lerp(a[1], b[1], k), lerp(a[2], b[2], k), lerp(a[3], b[3], k)];
+}
+
+// ---------------------------------------------------------------- HUD text caches
+const textCache = new Map();
+function txt(key, make) { if (!textCache.has(key)) textCache.set(key, make()); return textCache.get(key); }
+const popImg = (word, fill) => txt('pop|' + word, () => pixelText(word, { size: 11, font: 'Silkscreen', weight: 700, fill, outlines: ['#0a1440'], shadow: 1, pad: 2 }));
+const ptsImg = (str, tier) => txt('pts|' + tier + '|' + str, () => pixelText(str, { size: 11, font: 'Silkscreen', weight: 700, fill: TITLE_FILL[tier], outlines: ['#0a1440', '#02040f'], shadow: 1, pad: 2 }));
+const capImg = (str) => txt('cap|' + str, () => pixelText(str, { size: 16, font: 'Silkscreen', weight: 700, fill: ['#ffffff', '#ffffff', '#dfe6f6'], outlines: [], shadow: 0, pad: 0 }));
+// boundaries of each letter inside the title image, for the letter-by-letter drop
+function titleSlices(tier) {
+  return txt('slices|' + tier, () => {
+    const t = TIER_BY_ID[tier].shot, img = titleImg(tier);
+    const [, mg] = makeCanvas(4, 4); mg.font = `700 ${tier === 'legendary' ? 34 : 28}px "Pixelify Sans"`;
+    const xs = [0];
+    for (let k = 1; k < t.length; k++) xs.push(Math.round(4 + mg.measureText(t.slice(0, k)).width));
+    xs.push(img.width);
+    const out = [];
+    for (let k = 0; k < t.length; k++) if (t[k] !== ' ') out.push([xs[k], xs[k + 1] - xs[k]]);
+    return out;
+  });
+}
+
+const CALLS = {
+  miss: ['WAY WIDE! THAT ONE IS IN THE STANDS!', 'OFF THE GLASS AND OUT OF PLAY!', 'NOT EVEN CLOSE. GOALIE NEVER MOVED.'],
+  common: ['KICKED AWAY BY THE PAD!', 'STOPPED COLD. EVERYBODY HAD THAT ONE.', 'EASY SAVE, RIGHT INTO THE PADS!'],
+  uncommon: ['FLASHES THE LEATHER! WHAT A GLOVE!', 'SNATCHED RIGHT OUT OF THE AIR!', 'ROBBED BY THE GLOVE HAND!'],
+  rare: ['PING! RINGS IT OFF THE IRON!', 'OFF THE POST! SO CLOSE!', 'CLANG! THE POST SAVES HIM!'],
+  epic: ['TOP SHELF, WHERE MOM HIDES THE COOKIES!', 'PICKS THE CORNER! WHAT A SNIPE!', 'UPSTAIRS! THE GOALIE HAD NO CHANCE!'],
+  legendary: ['BAR DOWN!! ARE YOU KIDDING ME?!', 'OFF THE CROSSBAR AND IN! UNREAL!', 'BAR DOWN! ONE IN A MILLION!'],
+};
+
 export class ShotScene {
   constructor(canvas) {
     this.canvas = canvas;
-    canvas.width = SCENE_W; canvas.height = SCENE_H;
+    canvas.width = SCENE_W * OUT; canvas.height = SCENE_H * OUT;
     this.g = canvas.getContext('2d'); this.g.imageSmoothingEnabled = false;
     [this.buf, this.bg] = makeCanvas(SCENE_W, SCENE_H);
     this.parts = new Particles();
@@ -215,27 +271,57 @@ export class ShotScene {
     this.gLook = resolveLook(goalieAvatar || result.avatar || {});
     this.P = plan(result);
     this.track = SKATER_TRACK(this.P, this.look.celly.kind);
+    this.cam = camKeys(this.P);
+    this.call = CALLS[this.P.tier][Math.floor(this.P.R() * CALLS[this.P.tier].length)];
     this.speed = speed;
     this.t0 = performance.now() - elapsed / speed;
-    this.lastFrac = elapsed / this.P.dur;
     this.fired = new Set();
     this.parts = new Particles();
-    this.trail = [];
-    this.shake = 0; this.flash = 0; this.zoom = 1;
+    this.trail = []; this.pops = []; this.crack = null; this.shock = null; this.prevPk = null;
+    this.skx = 0; this.shake = 0; this.flash = 0; this.flashW = 0; this.goalLight = 0; this.netBulge = 0; this.postFlash = 0; this.barRing = 0; this.titleAt = 0;
     this.onEvent = onEvent || (() => {});
     this.lastNow = performance.now();
-    // events before the join point are skipped
-    for (const [name, at] of this.events()) if (at < this.lastFrac) this.fired.add(name);
+    // events before the join point are skipped (but their lasting marks are kept)
+    const f0 = this.warp(elapsed / this.P.dur);
+    for (const [name, at] of this.events()) if (at < f0) { this.fired.add(name); if (name === 'impact' && this.P.miss === 'glass') this.makeCrack(); if (name === 'title') this.titleAt = performance.now() - 2000; }
+    this.frac = elapsed / this.P.dur;
   }
   get duration() { return this.P ? this.P.dur / this.speed : 0; }
   get done() { return !this.result || this.frac >= 1; }
 
+  /** Hit-stop: time freezes for a beat at impact, then catches up (keeps every client in sync). */
+  warp(f) {
+    const P = this.P, h = this.reduceMotion ? 0 : P.hitstop || 0;
+    if (!h || f < P.impact) return f;
+    if (f < P.impact + h) return P.impact;
+    const c = 0.08;
+    if (f < P.impact + h + c) return P.impact + (f - P.impact - h) * (h + c) / c;
+    return f;
+  }
+
   events() {
-    const P = this.P; const ev = [['skate', 0.02], ['windup', P.windup[0] + 0.02], ['shot', P.release], ['impact', P.impact], ['title', P.title]];
+    const P = this.P;
+    const ev = [['skate', 0.02], ['stop', P.windup[0] - 0.015], ['windup', P.windup[0] + 0.02], ['shot', P.release], ['impact', P.impact], ['title', P.title]];
     if (P.goal) ev.push(['goal', P.goal]);
-    if (P.tier === 'legendary') ev.push(['fw1', 0.6], ['fw2', 0.68], ['fw3', 0.76], ['fw4', 0.84], ['fw5', 0.9]);
+    if (P.tier === 'uncommon') ev.push(['leather', P.impact + 0.14]);
+    if (P.tier === 'legendary') ev.push(['fw1', 0.64], ['fw2', 0.7], ['fw3', 0.77], ['fw4', 0.84], ['fw5', 0.9], ['fw6', 0.95]);
+    if (P.tier === 'epic') ev.push(['fw1', 0.72], ['fw2', 0.84]);
     return ev;
   }
+
+  feet() { return [SKX + this.skx + 74, SKY + 128]; }
+
+  makeCrack() {
+    const [x, y] = this.P.target, R = rng(hashStr(this.result.text) || 3), lines = [];
+    for (let i = 0; i < 7; i++) {
+      let a = R() * Math.PI * 2, px0 = x, py0 = y; const pts = [[px0, py0]];
+      for (let s = 0; s < 3; s++) { a += (R() - 0.5) * 0.9; px0 += Math.cos(a) * (3 + R() * 5); py0 += Math.sin(a) * (2 + R() * 3); pts.push([px0, py0]); }
+      lines.push(pts);
+    }
+    this.crack = { x, y, lines };
+  }
+
+  pop(word, x, y, fill) { this.pops.push({ img: popImg(word, fill), x, y, born: performance.now() }); }
 
   fire(name) {
     if (this.fired.has(name)) return; this.fired.add(name);
@@ -243,35 +329,60 @@ export class ShotScene {
     const rm = this.reduceMotion;
     switch (name) {
       case 'skate': this.onEvent('skate'); break;
+      case 'stop': { // hockey stop: a fan of snow
+        const [fx, fy] = this.feet();
+        this.parts.burst(fx + 10, fy - 2, rm ? 8 : 26, { angle: -0.35, spread: 1.1, speed: 70, colors: ['#ffffff', '#e8f2ff', '#cfe0f5'], g: 160, life: 0.55, size: 2, drag: 2 });
+        break;
+      }
       case 'windup': this.onEvent('windup'); break;
       case 'shot':
         this.onEvent(tier === 'legendary' ? 'slapshot' : 'shot');
-        this.parts.burst(RELEASE[0], RELEASE[1] + 4, 18, { angle: -Math.PI * 0.6, spread: 1.6, speed: 60, colors: ['#ffffff', '#e3eefa', '#c9dbf0'], g: 120, life: 0.5, size: 2 });
+        this.parts.burst(RELEASE[0], RELEASE[1] + 4, 22, { angle: -Math.PI * 0.6, spread: 1.6, speed: 70, colors: ['#ffffff', '#e3eefa', '#c9dbf0'], g: 120, life: 0.5, size: 2 });
+        if (tier === 'legendary') this.pop('CRACK!', RELEASE[0] - 10, RELEASE[1] - 30, ['#ffffff', '#ffe98a']);
         if (!rm) this.shake = Math.max(this.shake, tier === 'legendary' ? 3 : 1.5);
         break;
       case 'impact': {
         const [x, y] = P.target;
-        if (tier === 'miss') { this.onEvent(P.miss === 'glass' ? 'glass' : 'boards'); this.parts.burst(x, y, 8, { colors: ['#ffffff', '#c8d8ee'], speed: 40, life: 0.4 }); }
-        if (tier === 'common') { this.onEvent('block'); this.parts.burst(x, y, 22, { angle: -Math.PI / 2, spread: 2.6, colors: ['#ffffff', '#e3eefa'], speed: 70, g: 140, life: 0.6, size: 2 }); }
-        if (tier === 'uncommon') { this.onEvent('glove'); this.parts.burst(x, y, 10, { colors: ['#ffffff', '#3ccf4e'], speed: 45, life: 0.4 }); }
-        if (tier === 'rare') { this.onEvent('post'); this.postFlash = 0.5; this.parts.burst(x, y, 26, { colors: ['#ffe066', '#ffffff', '#ff9a3c'], speed: 90, g: 90, life: 0.5 }); if (!rm) this.shake = 3; }
-        if (tier === 'epic') { this.parts.burst(x, y, 10, { colors: ['#ffffff'], speed: 30, life: 0.4 }); }
-        if (tier === 'legendary') { this.onEvent('crossbar'); this.postFlash = 0.8; this.barRing = 1; this.parts.burst(x, y, 40, { colors: ['#fff6b0', '#ffc928', '#ffffff', '#ff9a3c'], speed: 110, g: 80, life: 0.7, size: 2 }); if (!rm) this.shake = 5; }
+        if (tier === 'miss') {
+          this.onEvent(P.miss === 'glass' ? 'glass' : 'boards');
+          this.parts.burst(x, y, 12, { colors: ['#ffffff', '#c8d8ee'], speed: 45, life: 0.45 });
+          if (P.miss === 'glass') { this.makeCrack(); this.pop('CRASH!', x, y - 10, ['#ffffff', '#c8d8ee']); } else this.pop('THUD!', x, y - 10, ['#ffffff', '#d5dbea']);
+          if (!rm) this.shake = 2;
+        }
+        if (tier === 'common') { this.onEvent('block'); this.parts.burst(x, y, 26, { angle: -Math.PI / 2, spread: 2.6, colors: ['#ffffff', '#e3eefa'], speed: 80, g: 140, life: 0.6, size: 2 }); this.pop('STOPPED!', x, y - 26, ['#ffffff', '#cfd7e8']); if (!rm) this.shake = 2; }
+        if (tier === 'uncommon') { this.onEvent('glove'); this.parts.burst(x, y, 14, { colors: ['#ffffff', '#3ccf4e', '#a6f58f'], speed: 50, life: 0.45 }); this.pop('SNAG!', x, y - 18, TITLE_FILL.uncommon); if (!rm) this.shake = 1.5; }
+        if (tier === 'rare') { this.onEvent('post'); this.postFlash = 0.6; this.parts.burst(x, y, 30, { colors: ['#ffe066', '#ffffff', '#ff9a3c'], speed: 100, g: 90, life: 0.5 }); this.pop('PING!', x + (P.post === 'right' ? 8 : -30), y - 14, ['#ffffff', '#ffe98a', '#ffc928']); this.shock = { x, y, born: performance.now(), col: '#ffe98a', r: 22 }; if (!rm) this.shake = 3.5; }
+        if (tier === 'epic') { this.parts.burst(x, y, 14, { colors: ['#ffffff', '#cfa3ff'], speed: 35, life: 0.45 }); }
+        if (tier === 'legendary') {
+          this.onEvent('crossbar'); this.postFlash = 1; this.barRing = 1; this.flashW = rm ? 0 : 1;
+          this.shock = { x, y, born: performance.now(), col: '#fff6b0', r: 70 };
+          this.parts.burst(x, y, 50, { colors: ['#fff6b0', '#ffc928', '#ffffff', '#ff9a3c'], speed: 120, g: 80, life: 0.8, size: 2 });
+          this.pop('CLANG!', x - 20, y - 18, ['#ffffff', '#ffe98a', '#ffc928']);
+          if (!rm) this.shake = 6;
+        }
+        break;
+      }
+      case 'leather': {
+        const [x, y] = P.target;
+        for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; this.parts.add({ x, y, vx: Math.cos(a) * 30, vy: Math.sin(a) * 30, g: 0, drag: 3, life: 0.5, col: i % 2 ? '#ffffff' : '#a6f58f', twinkle: true }); }
         break;
       }
       case 'goal':
         this.onEvent(tier === 'legendary' ? 'legendGoal' : 'goal');
-        this.goalLight = 1; this.flash = tier === 'legendary' ? 1 : 0.5; this.netBulge = 1;
-        if (!rm) this.shake = tier === 'legendary' ? 7 : 3;
-        this.parts.burst(P.after[0][0], P.after[0][1], 20, { colors: ['#ffffff', '#c8d8ee'], speed: 40, life: 0.5 });
-        if (tier === 'legendary') for (let i = 0; i < 60; i++) this.parts.add({ x: Math.random() * SCENE_W, y: -Math.random() * 40, vx: (Math.random() - 0.5) * 20, vy: 20 + Math.random() * 30, g: 10, drag: 0.4, life: 3 + Math.random() * 2, col: ['#ffc928', '#ffffff', '#c8102e', '#33a8ff', '#3ccf4e'][i % 5], size: 2, twinkle: true });
+        this.goalLight = 1; this.flash = tier === 'legendary' ? 1 : 0.55; this.netBulge = 1;
+        if (!rm) this.shake = tier === 'legendary' ? 7 : 3.5;
+        this.parts.burst(P.after[0][0], P.after[0][1], 24, { colors: ['#ffffff', '#c8d8ee'], speed: 45, life: 0.5 });
+        this.pop('GOAL!', 172, 46, tier === 'legendary' ? TITLE_FILL.legendary : ['#ffffff', '#ff8a8a', '#ff3b3b']);
+        { const n = tier === 'legendary' ? 110 : 45; for (let i = 0; i < n; i++) this.parts.add({ x: Math.random() * SCENE_W, y: -Math.random() * 60, vx: (Math.random() - 0.5) * 24, vy: 16 + Math.random() * 30, g: 8, drag: 0.4, life: 3.5 + Math.random() * 2, col: ['#ffc928', '#ffffff', '#c8102e', '#33a8ff', '#3ccf4e', '#a55cff'][i % 6], size: 2, twinkle: true, confetti: true }); }
         break;
       case 'title': this.titleAt = performance.now(); this.onEvent('title:' + tier); break;
       default:
         if (name.startsWith('fw')) {
-          const x = 30 + Math.random() * 260, y = 8 + Math.random() * 28;
+          const x = 30 + Math.random() * 260, y = 8 + Math.random() * 30;
           const cols = [['#ffc928', '#fff6b0'], ['#ff4f6d', '#ffd1dc'], ['#33a8ff', '#c9f0ff'], ['#3ccf4e', '#d9ffd0'], ['#a55cff', '#ecd9ff']][(Math.random() * 5) | 0];
-          this.parts.burst(x, y, rm ? 14 : 40, { colors: [...cols, '#ffffff'], speed: 70, g: 30, drag: 1.2, life: 1.1, size: 1 });
+          // rocket streak then burst
+          for (let i = 0; i < 6; i++) this.parts.add({ x, y: y + 10 + i * 4, vx: 0, vy: -8, g: 0, life: 0.15 + i * 0.03, col: '#fff6b0' });
+          this.parts.burst(x, y, rm ? 14 : 46, { colors: [...cols, '#ffffff'], speed: 75, g: 28, drag: 1.2, life: 1.2, size: 1 });
           this.onEvent('firework');
         }
     }
@@ -279,18 +390,19 @@ export class ShotScene {
 
   puckAt(f) {
     const P = this.P;
-    if (f < P.release) return { x: RELEASE[0] - 6 + (f < P.strike[0] ? 0 : 6 * (f - P.strike[0]) / (P.release - P.strike[0])), y: RELEASE[1], s: 1.6, visible: true };
+    if (f < P.release) return { x: RELEASE[0] - 6 + this.skx + (f < P.strike[0] ? 0 : 6 * (f - P.strike[0]) / (P.release - P.strike[0])), y: RELEASE[1], s: 1.6, visible: true, ground: RELEASE[1] + 1 };
     const [tx, ty] = P.target;
     if (f < P.impact) {
       let k = (f - P.release) / (P.impact - P.release);
       if (P.tier === 'legendary') k = ease.inOut(k);
       const arc = Math.sin(k * Math.PI) * (ty < 100 ? 10 : 4);
-      return { x: lerp(RELEASE[0], tx, k), y: lerp(RELEASE[1], ty, k) - arc, s: lerp(1.6, 0.9, k), visible: true, flying: true };
+      const groundEnd = ty > 118 ? ty + 2 : P.tier === 'miss' && P.miss === 'glass' ? 74 : 127;
+      return { x: lerp(RELEASE[0], tx, k), y: lerp(RELEASE[1], ty, k) - arc, s: lerp(1.6, 0.9, k), visible: true, flying: true, ground: lerp(RELEASE[1] + 2, groundEnd, k) };
     }
     if (P.tier === 'uncommon') return { visible: false };
     if (!P.after) return { visible: false };
     const tEnd = P.goal ? P.goal + 0.03 : P.impact + 0.2;
-    const tStop = Math.min(1, tEnd + 0.25);
+    const tStop = Math.min(1, tEnd + 0.28);
     if (f < tEnd) {
       const k = (f - P.impact) / (tEnd - P.impact);
       const [ax, ay] = P.after[0];
@@ -298,17 +410,19 @@ export class ShotScene {
     }
     const k = clamp((f - tEnd) / (tStop - tEnd), 0, 1);
     const [ax, ay] = P.after[0], [bx, by] = P.after[1];
-    const bounce = P.tier === 'legendary' ? Math.abs(Math.sin(k * Math.PI * 2)) * (1 - k) * 6 : 0;
-    return { x: lerp(ax, bx, ease.out(k)), y: lerp(ay, by, ease.out(k)) - bounce, s: 0.9, visible: true };
+    const amp = P.tier === 'legendary' ? 6 : P.tier === 'common' || P.tier === 'rare' || P.tier === 'miss' ? 5 : 0;
+    const bounce = Math.abs(Math.sin(k * Math.PI * 2.5)) * (1 - k) * amp;
+    const y = lerp(ay, by, ease.out(k));
+    return { x: lerp(ax, bx, ease.out(k)), y: y - bounce, s: 0.9, visible: true, ground: amp ? y + 1 : null };
   }
 
-  drawTrail(g, pk, f) {
+  drawTrail(g, pk) {
     const kind = this.look.trail.kind;
-    if (pk.flying) { this.trail.push({ x: pk.x, y: pk.y }); if (this.trail.length > 14) this.trail.shift(); }
+    if (pk.flying) { this.trail.push({ x: pk.x, y: pk.y }); if (this.trail.length > 16) this.trail.shift(); }
     else if (this.trail.length) this.trail.shift();
     const tr = this.trail; if (tr.length < 2) return;
     const t = performance.now() / 1000;
-    if (kind === 'none') { for (let i = 0; i < tr.length - 1; i += 2) rect(g, tr[i].x - 1, tr[i].y, 2, 1, 'rgba(20,24,40,0.25)'); return; }
+    if (kind === 'none') { for (let i = 0; i < tr.length - 1; i++) { g.globalAlpha = i / tr.length * 0.5; line(g, tr[i].x, tr[i].y, tr[i + 1].x, tr[i + 1].y, '#ffffff', 1); } g.globalAlpha = 1; return; }
     for (let i = 0; i < tr.length - 1; i++) {
       const a = tr[i], b = tr[i + 1], k = i / tr.length;
       if (kind === 'ice') { line(g, a.x, a.y, b.x, b.y, k > 0.5 ? '#ffffff' : '#bfe4ff', k > 0.6 ? 2 : 1); if (Math.random() < 0.3) this.parts.add({ x: a.x, y: a.y, vx: 0, vy: 8, life: 0.4, col: '#e8f6ff', twinkle: true }); }
@@ -326,111 +440,216 @@ export class ShotScene {
     }
   }
 
+  drawPuckFull(g, pk) {
+    if (pk.ground != null && pk.ground > pk.y - 0.5) { const d = clamp((pk.ground - pk.y) / 40, 0, 1); g.globalAlpha = 0.35 * (1 - d * 0.6); ellipse(g, pk.x, pk.ground, 3 * pk.s * (1 - d * 0.4), 1, '#14204a'); g.globalAlpha = 1; }
+    // speed streak
+    if (pk.flying && this.prevPk) { const dx = pk.x - this.prevPk.x, dy = pk.y - this.prevPk.y; if (Math.abs(dx) + Math.abs(dy) > 2) { g.globalAlpha = 0.55; line(g, pk.x - dx * 1.6, pk.y - dy * 1.6, pk.x, pk.y, '#ffffff', 1); g.globalAlpha = 1; } }
+    drawPuck(g, pk.x, pk.y, pk.s);
+    if (pk.flying && pk.s > 0.8 && Math.floor(performance.now() / 50) % 2) rect(g, pk.x + 1, pk.y - 1, 1, 1, '#9aa0b8'); // spin glint
+    this.prevPk = pk.visible ? { x: pk.x, y: pk.y } : null;
+  }
+
   frame(now = performance.now()) {
     if (!this.result) return;
     const realDt = Math.min(0.05, (now - this.lastNow) / 1000); this.lastNow = now;
-    const P = this.P;
-    const f = clamp(((now - this.t0) * this.speed) / P.dur, 0, 1.2);
-    this.frac = f;
+    const P = this.P, rm = this.reduceMotion;
+    const fr = clamp(((now - this.t0) * this.speed) / P.dur, 0, 1.2);
+    this.frac = fr;
+    const f = this.warp(fr);
+    const frozen = f === P.impact && fr > P.impact;
+    // skater skates in from off-screen left, then glides after a goal
+    const inK = clamp(f / Math.max(0.01, P.windup[0] - 0.02), 0, 1);
+    const cellyAt = (P.goal || 2) + 0.08;
+    const cellyK = clamp((f - cellyAt) / 0.4, 0, 1);
+    this.skx = rm ? 0 : Math.round(-86 * (1 - ease.out(inK)) + ease.out(cellyK) * (P.tier === 'legendary' ? 50 : 34));
     for (const [name, at] of this.events()) if (f >= at && !this.fired.has(name)) this.fire(name);
-    // slow motion around the legendary shot
     const slow = P.tier === 'legendary' && f > P.release - 0.02 && f < P.impact + 0.02 ? 0.35 : 1;
-    this.parts.update(realDt * slow);
+    if (!frozen) this.parts.update(realDt * slow);
     const g = this.bg;
     const t = now / 1000;
     const scored = P.goal && f >= P.goal;
-    const excite = scored ? (P.tier === 'legendary' ? 1 : 0.8) : f > P.impact && P.tier === 'rare' ? 0.5 : 0.15;
+    const excite = scored ? (P.tier === 'legendary' ? 1 : 0.8) : f > P.impact && P.tier === 'rare' ? 0.55 : f > P.windup[0] ? 0.25 : 0.12;
 
     g.drawImage(backdrop || buildBackdrop(), 0, 0);
-    drawCrowdRows(g, 0, 10, SCENE_W, 6, t, excite, 11, this.reduceMotion);
-    // goal light
-    if (this.goalLight > 0 && Math.floor(t * 8) % 2 === 0) { rect(g, 187, 37, 6, 6, '#ff2a2a'); g.globalAlpha = 0.35; ellipse(g, 190, 40, 14, 10, '#ff4040'); g.globalAlpha = 1; }
-    if (this.goalLight > 0) this.goalLight -= realDt * 0.25;
+    drawCrowdRows(g, 0, 10, SCENE_W, 6, t, excite, 11, rm);
+    // cracked glass
+    if (this.crack) { for (const pts of this.crack.lines) for (let i = 0; i < pts.length - 1; i++) line(g, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], i ? 'rgba(255,255,255,0.7)' : '#ffffff', 1); rect(g, this.crack.x - 1, this.crack.y - 1, 3, 3, '#ffffff'); }
+    // goal light + rotating beacon
+    if (this.goalLight > 0) {
+      const on = Math.floor(t * 8) % 2 === 0;
+      if (on) rect(g, 187, 37, 6, 6, '#ff2a2a');
+      if (!rm) {
+        const a = t * 5; g.globalAlpha = 0.16 * Math.min(1, this.goalLight * 2);
+        for (const s of [0, Math.PI]) poly(g, [[190, 40], [190 + Math.cos(a + s - 0.18) * 260, 40 + Math.sin(a + s - 0.18) * 120], [190 + Math.cos(a + s + 0.18) * 260, 40 + Math.sin(a + s + 0.18) * 120]], '#ff3030');
+        g.globalAlpha = 1;
+      }
+      g.globalAlpha = 0.35; ellipse(g, 190, 40, 14, 10, '#ff4040'); g.globalAlpha = 1;
+      this.goalLight -= realDt * 0.22;
+    }
 
-    // net back + puck if it's inside the net
+    // net back + puck if inside the net
     const pk = this.puckAt(f);
     const inNet = scored || (P.tier === 'epic' || P.tier === 'legendary') && f >= P.impact;
-    if (this.netBulge > 0) this.netBulge = Math.max(0, this.netBulge - realDt * 1.6);
-    drawNetBack(g, this.netBulge > 0 ? { x: P.after ? P.after[0][0] : 190, y: NET.btop + 20, amt: this.netBulge } : null);
+    if (this.netBulge > 0) this.netBulge = Math.max(0, this.netBulge - realDt * 1.1);
+    const ripple = this.netBulge > 0 ? Math.abs(Math.sin((1 - this.netBulge) * 14)) * this.netBulge : 0;
+    drawNetBack(g, this.netBulge > 0 ? { x: P.after ? P.after[0][0] : 190, y: NET.btop + 20, amt: ripple } : null);
     if (pk.visible && inNet) drawPuck(g, pk.x, pk.y, pk.s);
 
-    // goalie
+    // goalie (breathing sway before the shot, shoved back by the bar-down)
     const gpose = sampleTrack(P.goalie, f, GP, mixGoalie);
     if (P.tier === 'uncommon' && f >= P.impact) gpose.gloveHasPuck = true;
-    const shiver = P.tier === 'legendary' && f > P.impact ? 0 : 0;
-    g.drawImage(renderGoalie(gpose, this.gLook), GOX + shiver, GOY);
-    if (this.postFlash > 0) this.postFlash -= realDt;
+    const sway = rm || f > P.release ? 0 : Math.round(Math.sin(t * 2.4) * 1.2);
+    const bob = rm || f > P.release ? 0 : Math.round(Math.sin(t * 4.8) * 0.6);
+    g.drawImage(renderGoalie(gpose, this.gLook), GOX + sway, GOY + bob);
+    if (this.postFlash > 0 && !frozen) this.postFlash -= realDt;
+    const vib = this.postFlash > 0 && !rm ? (Math.floor(t * 40) % 2 ? 1 : -1) : 0;
+    g.save(); g.translate(vib, 0);
     drawNetFront(g, this.postFlash > 0 && Math.floor(t * 20) % 2 === 0 ? 1 : 0);
+    g.restore();
 
-    // crossbar ring for bar down
+    // crossbar ring + shockwave
     if (this.barRing > 0) {
       const r = (1 - this.barRing) * 40;
       g.globalAlpha = this.barRing; line(g, P.target[0] - r, P.target[1], P.target[0] + r, P.target[1], '#fff6b0', 1);
       line(g, P.target[0] - r * 0.6, P.target[1] - r * 0.3, P.target[0] + r * 0.6, P.target[1] - r * 0.3, '#ffc928', 1); g.globalAlpha = 1;
-      this.barRing -= realDt * 1.2;
+      if (!frozen) this.barRing -= realDt * 1.2;
+    }
+    if (this.shock) {
+      const a = (now - this.shock.born) / 1000 / 0.55;
+      if (a >= 1) this.shock = null;
+      else if (!rm) { const r = 3 + ease.out(a) * this.shock.r; g.globalAlpha = 1 - a; ring(g, this.shock.x, this.shock.y, r, r * 0.55, this.shock.col); if (r > 8) ring(g, this.shock.x, this.shock.y, r - 5, (r - 5) * 0.55, '#ffffff'); g.globalAlpha = 1; }
     }
 
     // puck in flight (in front of goalie)
-    if (pk.visible && !inNet) { this.drawTrail(g, pk, f); drawPuck(g, pk.x, pk.y, pk.s); }
-    else if (pk.visible) this.drawTrail(g, pk, f);
-    // impact star on glove/pads
-    if (f > P.impact && f < P.impact + 0.06 && P.tier !== 'epic') {
-      const [x, y] = P.target; const s = 5;
+    if (pk.visible && !inNet) { this.drawTrail(g, pk); this.drawPuckFull(g, pk); }
+    else { if (pk.visible) this.drawTrail(g, pk); this.prevPk = null; }
+    // impact star
+    if (f >= P.impact && f < P.impact + 0.07 && P.tier !== 'epic') {
+      const [x, y] = P.target; const s = frozen ? 7 : 5;
       line(g, x - s, y, x + s, y, '#ffffff', 1); line(g, x, y - s, x, y + s, '#ffffff', 1); line(g, x - 3, y - 3, x + 3, y + 3, '#fff6b0', 1); line(g, x - 3, y + 3, x + 3, y - 3, '#fff6b0', 1);
     }
 
-    // team mates for the team celly
+    // skater + celebration
     const pose = sampleTrack(this.track, f, SP, mixPose);
     const celly = this.look.celly.kind;
-    const cellyOn = scored && f > (P.goal + 0.08);
+    const cellyOn = scored && f > cellyAt;
+    const X = SKX + this.skx;
     if (cellyOn && celly === 'team') {
       const hop = Math.abs(Math.sin(t * 8)) * 4;
-      g.drawImage(renderSkater(SP.armsUp, { ...this.look, number: (this.look.number + 3) % 100 }), SKX + 150, SKY + 18 - hop);
+      g.drawImage(renderSkater(SP.armsUp, { ...this.look, number: (this.look.number + 3) % 100 }), X + 150, SKY + 18 - hop);
     }
-    // skater (front-most)
-    let bob = this.reduceMotion ? 0 : Math.round(Math.sin(t * 6) * (f < P.windup[0] ? 1 : 0));
-    if (cellyOn && !this.reduceMotion) bob = -Math.round(Math.abs(Math.sin(t * 7)) * (celly === 'legend' ? 6 : 3));
+    let sy = 0;
+    if (!rm && f < P.windup[0]) sy = Math.round(Math.abs(Math.sin(t * 9)) * 2); // stride
+    const kneeSlide = cellyOn && P.tier === 'legendary' && cellyK < 1;
+    if (cellyOn && !rm) sy = kneeSlide ? 8 : -Math.round(Math.abs(Math.sin(t * 7)) * (celly === 'legend' ? 6 : 3));
+    // skate snow while moving
+    if (!rm && !frozen && ((inK < 1 && inK > 0) || kneeSlide) && Math.random() < 0.7) { const [fx, fy] = this.feet(); this.parts.add({ x: fx - 8 + Math.random() * 16, y: fy - 2, vx: -20 - Math.random() * 30, vy: -10 - Math.random() * 14, g: 90, drag: 1.5, life: 0.45, col: Math.random() < 0.5 ? '#ffffff' : '#dbe8f7', size: 2 }); }
+    // ice shadow under skater
+    g.globalAlpha = 0.18; ellipse(g, X + 76, SKY + 130, 34, 4, '#14204a'); g.globalAlpha = 1;
     const legendPose = cellyOn && celly === 'legend' && Math.floor(t * 4) % 2 === 1 ? SP.stickUp : pose;
     const sk = renderSkater(legendPose, this.look, { glow: cellyOn && P.tier === 'legendary' ? '#ffe680' : null });
-    g.drawImage(sk, SKX, SKY + bob);
+    g.drawImage(sk, X, SKY + sy);
     if (cellyOn && celly === 'team') {
       const hop = Math.abs(Math.sin(t * 8 + 1)) * 4;
-      g.drawImage(renderSkater(SP.stickUp, { ...this.look, number: (this.look.number + 7) % 100 }), SKX - 70, SKY + 26 - hop);
+      g.drawImage(renderSkater(SP.stickUp, { ...this.look, number: (this.look.number + 7) % 100 }), X - 70, SKY + 26 - hop);
     }
-    if (cellyOn && (celly === 'legend' || P.tier === 'legendary') && Math.random() < 0.6) this.parts.add({ x: SKX + 30 + Math.random() * 100, y: SKY + 20 + Math.random() * 90, vx: 0, vy: -12, g: 0, life: 0.6, col: Math.random() < 0.5 ? '#ffe680' : '#ffffff', twinkle: true });
+    if (cellyOn && (celly === 'legend' || P.tier === 'legendary') && Math.random() < 0.6) this.parts.add({ x: X + 30 + Math.random() * 100, y: SKY + 20 + Math.random() * 90, vx: 0, vy: -12, g: 0, life: 0.6, col: Math.random() < 0.5 ? '#ffe680' : '#ffffff', twinkle: true });
 
     this.parts.draw(g);
 
-    // title + rarity badge
+    // world-space popups (PING!, SNAG!, GOAL!)
+    this.pops = this.pops.filter(p => now - p.born < 1100);
+    for (const p of this.pops) {
+      const a = (now - p.born) / 1100;
+      const s = rm ? 1 : clamp(ease.back(clamp(a / 0.18, 0, 1)), 0, 1.25);
+      const w = Math.max(1, Math.round(p.img.width * s)), h = Math.max(1, Math.round(p.img.height * s));
+      g.globalAlpha = a > 0.75 ? (1 - a) / 0.25 : 1;
+      g.drawImage(p.img, Math.round(p.x - w / 2 + p.img.width / 2), Math.round(p.y - a * 12 - (h - p.img.height) / 2), w, h);
+      g.globalAlpha = 1;
+    }
+
+    // ---- composite through the camera
+    const out = this.g, W = SCENE_W * OUT, H = SCENE_H * OUT;
+    let [cx, cy, z] = rm ? [160, 90, 1] : sampleCam(this.cam, f);
+    const hw = SCENE_W / 2 / z, hh = SCENE_H / 2 / z;
+    cx = clamp(cx, hw, SCENE_W - hw); cy = clamp(cy, hh, SCENE_H - hh);
+    if (this.shake > 0) { cx += (Math.random() - 0.5) * this.shake * 2 / z; cy += (Math.random() - 0.5) * this.shake * 2 / z; }
+    this.shake = Math.max(0, this.shake - realDt * 9);
+    out.fillStyle = '#02040f'; out.fillRect(0, 0, W, H);
+    // snap the source rect to the output grid so the pixels don't shimmer
+    const step = 1 / (OUT * z);
+    const sx0 = Math.round((cx - hw) / step) * step, sy0 = Math.round((cy - hh) / step) * step;
+    out.drawImage(this.buf, sx0, sy0, hw * 2, hh * 2, 0, 0, W, H);
+
+    // flashes
+    if (this.flashW > 0) { out.fillStyle = `rgba(255,255,255,${Math.min(1, this.flashW) * 0.85})`; out.fillRect(0, 0, W, H); if (!frozen) this.flashW -= realDt * 3; }
+    if (this.flash > 0) { out.fillStyle = `rgba(255,236,170,${this.flash * 0.55})`; out.fillRect(0, 0, W, H); this.flash -= realDt * 2; }
+
+    // letterbox during the slow-mo
+    const lb = P.tier === 'legendary' && !rm ? clamp(Math.min((f - (P.windup[1] - 0.04)) / 0.05, (P.goal + 0.04 - f) / 0.05), 0, 1) : 0;
+    if (lb > 0) { rect(out, 0, 0, W, Math.round(26 * lb), '#000'); rect(out, 0, H - Math.round(26 * lb), W, Math.round(26 * lb), '#000'); }
+    if (slow < 1 && !rm && Math.floor(t * 3) % 2 === 0) { const s = capImg('SLOW MO'); out.drawImage(s, W - s.width - 14, 6); }
+
+    // ---- HUD: title, badge, points, caption
+    this.drawHUD(out, f, now, t);
+  }
+
+  drawHUD(out, f, now, t) {
+    const P = this.P, rm = this.reduceMotion, O = OUT, W = SCENE_W * O;
     if (f >= P.title) {
       const img = titleImg(P.tier), badge = badgeImg(P.tier);
       const age = (now - (this.titleAt || now)) / 1000;
-      const pop = this.reduceMotion ? 1 : clamp(ease.back(clamp(age / 0.35, 0, 1)), 0, 1.3);
-      const w = Math.max(1, Math.round(img.width * pop)), h = Math.max(1, Math.round(img.height * pop));
-      const wob = P.tier === 'legendary' && !this.reduceMotion ? Math.round(Math.sin(t * 6) * 1) : 0;
-      g.drawImage(img, Math.round(SCENE_W / 2 - w / 2), Math.round(14 - (h - img.height) / 2) + wob, w, h);
-      if (age > 0.2) g.drawImage(badge, Math.round(SCENE_W / 2 - badge.width / 2), 14 + img.height + 1);
+      const tx = Math.round(W / 2 - img.width * O / 2), ty = 12 * O;
+      // god-rays behind the big ones
+      if ((P.tier === 'legendary' || P.tier === 'epic') && !rm) {
+        const cxr = W / 2, cyr = ty + img.height * O / 2, n = 14, rot = t * 0.6;
+        out.globalAlpha = Math.min(1, age * 2) * (P.tier === 'legendary' ? 0.3 : 0.18);
+        for (let i = 0; i < n; i++) { const a = rot + i / n * Math.PI * 2; poly(out, [[cxr, cyr], [cxr + Math.cos(a - 0.09) * 520, cyr + Math.sin(a - 0.09) * 520], [cxr + Math.cos(a + 0.09) * 520, cyr + Math.sin(a + 0.09) * 520]], P.tier === 'legendary' ? '#ffd23f' : '#c99bff'); }
+        out.globalAlpha = 1;
+      }
+      // letters drop in one at a time
+      const slices = titleSlices(P.tier);
+      const wob = P.tier === 'legendary' && !rm ? Math.round(Math.sin(t * 6) * O) : 0;
+      slices.forEach(([sx, sw], k) => {
+        const a = rm ? 1 : clamp((age - k * 0.045) / 0.3, 0, 1);
+        if (a <= 0) return;
+        const dy = Math.round((1 - clamp(ease.back(a), 0, 1.2)) * -70);
+        const wave = !rm && age > 1 ? Math.round(Math.sin(t * 5 + k * 0.7) * O) : 0;
+        out.drawImage(img, sx, 0, sw, img.height, tx + sx * O, ty + dy + wob + wave, sw * O, img.height * O);
+      });
+      // shine sweep after landing
+      const sh = (age - 0.6) / 0.5;
+      if (sh > 0 && sh < 1 && !rm) {
+        const x = tx + sh * img.width * O;
+        out.globalAlpha = 0.5; rect(out, x, ty + 6, 6, img.height * O - 12, '#ffffff'); rect(out, x + 10, ty + 6, 2, img.height * O - 12, '#ffffff'); out.globalAlpha = 1;
+      }
+      // badge + points side by side
+      const by = ty + img.height * O + 2;
+      if (age > 0.3) {
+        const n = Math.round(this.result.points * clamp((age - 0.45) / 0.7, 0, 1));
+        const pts = ptsImg((this.result.points > 0 ? '+' : '') + n + ' PTS', P.tier);
+        const total = badge.width * O + 8 + pts.width * O;
+        const bx = Math.round(W / 2 - total / 2);
+        const bp = rm ? 1 : clamp(ease.back(clamp((age - 0.3) / 0.25, 0, 1)), 0, 1.2);
+        out.drawImage(badge, bx, by + Math.round((1 - bp) * 10), badge.width * O, badge.height * O);
+        if (age > 0.45) out.drawImage(pts, bx + badge.width * O + 8, by + Math.round((badge.height * O - pts.height * O) / 2), pts.width * O, pts.height * O);
+      }
     }
-
-    // flash
-    if (this.flash > 0) { g.fillStyle = `rgba(255,236,170,${this.flash * 0.6})`; g.fillRect(0, 0, SCENE_W, SCENE_H); this.flash -= realDt * 2; }
-
-    // blit with shake + slow-mo zoom
-    const out = this.g;
-    let zx = 1;
-    if (P.tier === 'legendary' && !this.reduceMotion) {
-      if (f > P.windup[0] && f < P.impact + 0.04) zx = 1 + 0.12 * ease.inOut(clamp((f - P.windup[0]) / 0.1, 0, 1));
+    // broadcast caption (lower third)
+    const name = String(this.result.name || 'PLAYER').toUpperCase().slice(0, 16);
+    const line1 = f < P.impact ? `${name} WINDS UP...` : this.call;
+    const born = f < P.impact ? 0.04 : P.impact;
+    const a = clamp((f - born) * P.dur / 1000 / 0.25, 0, 1);
+    if (f > 0.04) {
+      const img = capImg(line1), H = SCENE_H * O;
+      const chars = rm ? line1.length : Math.floor(clamp((f - born) * P.dur / 1000 / 0.9, 0, 1) * line1.length);
+      const wFull = img.width + 28, slide = Math.round((1 - ease.out(a)) * (wFull + 12));
+      const y = H - 44, x = W - 12 - wFull + slide;
+      const col = TIER_BY_ID[P.tier]?.color || '#ffffff';
+      out.globalAlpha = 0.86; rect(out, x, y, wFull, 30, '#0a1440'); out.globalAlpha = 1;
+      rect(out, x, y, 6, 30, f < P.impact ? '#c8102e' : col); rect(out, x, y + 28, wFull, 2, f < P.impact ? '#c8102e' : col);
+      const cw = chars >= line1.length ? img.width : Math.round(img.width * chars / line1.length);
+      if (cw > 0) out.drawImage(img, 0, 0, cw, img.height, x + 16, y + Math.round((28 - img.height) / 2), cw, img.height);
     }
-    const sx = this.shake > 0 ? Math.round((Math.random() - 0.5) * this.shake * 2) : 0;
-    const sy = this.shake > 0 ? Math.round((Math.random() - 0.5) * this.shake * 2) : 0;
-    this.shake = Math.max(0, this.shake - realDt * 10);
-    out.fillStyle = '#02040f'; out.fillRect(0, 0, SCENE_W, SCENE_H);
-    if (zx !== 1) {
-      const cw = SCENE_W / zx, ch = SCENE_H / zx;
-      const cx = lerp(SCENE_W / 2, 175, 0.6), cy = lerp(SCENE_H / 2, 110, 0.6);
-      out.drawImage(this.buf, cx - cw / 2, cy - ch / 2, cw, ch, sx, sy, SCENE_W, SCENE_H);
-    } else out.drawImage(this.buf, sx, sy);
-    // letterbox bars during slow motion
-    if (slow < 1 && !this.reduceMotion) { rect(out, 0, 0, SCENE_W, 10, '#000'); rect(out, 0, SCENE_H - 10, SCENE_W, 10, '#000'); }
   }
 }

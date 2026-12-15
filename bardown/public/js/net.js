@@ -131,6 +131,7 @@ export class Net extends Emitter {
         switch (t) {
           case 'ready': return r.setReady(id, payload.ready);
           case 'start': return r.requestStart(id);
+          case 'skip': return r.voteSkip(id);
           case 'submit': return r.submit(id, payload.text);
           case 'settings': return r.updateSettings(id, payload.settings);
           case 'addBot': return r.addBot(payload.skill);

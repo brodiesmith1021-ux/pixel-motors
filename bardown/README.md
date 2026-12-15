@@ -32,9 +32,16 @@ Open the page in two browsers (or send a friend the room code) to play online.
   daily rewards, the pro shop, career stats and settings.
 - **Matches:** 5, 10 or 15 questions (10 by default), with 15, 20, 30 or 45 seconds per answer.
   A live count shows who has locked in. Nobody sees other answers until the reveal. Every
-  answer then gets its own shot animation (weakest first, so the best shot comes last), followed
-  by a round scoreboard. You can replay any shot from the scoreboard, and the match ends on a
-  final podium.
+  answer then gets its own shot animation (weakest first, so the best shot comes last) while a
+  live standings table updates beside it. There is no break between rounds: the next question
+  starts as soon as the last shot ends, and if every human in the room presses SKIP the rest of
+  the reveal is skipped. The match ends on a final podium with a "play of the game" replay and
+  a highlight reel of the best five shots.
+- **Shot cinematics:** a moving broadcast camera, skate-in with a hockey stop, hit-stop on
+  impact, puck shadow and streaks, cracked glass, a "PING!" off the post, a glove snag, net
+  ripple, a goal-light beacon, letter-by-letter titles, a points counter and announcer
+  captions. BAR DOWN! adds slow motion, a zoom into the crossbar, a white flash, a shockwave,
+  gold rays, confetti and fireworks.
 - **Answer book:** 300 questions and about 25,000 accepted answers (`public/shared/data/`). Each
   answer list runs from most to least common. Matching handles case, accents, plurals and
   articles ("the"), small typos ("Pancaks" counts as Pancakes) and synonyms ("USA" = "United

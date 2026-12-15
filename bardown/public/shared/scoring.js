@@ -92,7 +92,7 @@ export function scoreRound(question, submissions, opts = {}) {
 function clamp01(v) { return Math.max(0, Math.min(1, v)); }
 
 /** Duration (ms) the client spends animating one shot of a tier. Shared so server timing matches. */
-export const SHOT_MS = { miss: 2600, common: 2800, uncommon: 3000, rare: 3200, epic: 3400, legendary: 5600 };
+export const SHOT_MS = { miss: 2800, common: 3000, uncommon: 3200, rare: 3400, epic: 3800, legendary: 6400 };
 export function revealDuration(results, speed = 1) {
-  return Math.round(results.reduce((t, r) => t + SHOT_MS[r.tier], 0) / speed) + 1500;
+  return Math.round(results.reduce((t, r) => t + SHOT_MS[r.tier], 0) / speed) + 1800; // + a beat to read the live standings
 }

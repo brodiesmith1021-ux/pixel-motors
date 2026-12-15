@@ -88,10 +88,17 @@ test('a full match runs, hides answers until the reveal, and produces standings'
       assert.equal(room.phase, PHASE.REVEAL);
       const res = room.snapshot('b').results;
       assert.equal(res.length, 2); assert.ok(res[0].points <= res[1].points, 'reveal weakest shot first');
-      await flush(revealDuration(res) + 10); await flush(7000);
+      if (i === 1) {
+        // skip votes: one vote is not enough, every human has to agree
+        room.voteSkip('a'); assert.equal(room.phase, PHASE.REVEAL); assert.equal(room.snapshot('b').skipVotes, 1); assert.equal(room.snapshot('a').youSkipped, true);
+        room.voteSkip('b'); await flush(0);
+      } else await flush(revealDuration(res) + 10);
+      // no scoreboard break: straight into the next question (or the final)
+      assert.equal(room.phase, i < 4 ? PHASE.QUESTION : PHASE.FINAL);
     }
     assert.equal(room.phase, PHASE.FINAL);
     assert.equal(ended[0].id, 'b');
+    assert.equal(room.final.history.length, 5);
   } finally { globalThis.setTimeout = realTimeout; }
 });
 

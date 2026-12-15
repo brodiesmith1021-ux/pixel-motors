@@ -168,6 +168,7 @@ function handle(ws, s, m) {
   switch (m.t) {
     case 'ready': return room.setReady(s.id, !!m.ready);
     case 'start': return room.requestStart(s.id);
+    case 'skip': return room.voteSkip(s.id);
     case 'submit': return room.submit(s.id, m.text);
     case 'settings': return room.updateSettings(s.id, m.settings || {});
     case 'addBot': if (s.id !== room.hostId) throw new Error('Only the host can add CPU players'); return room.addBot(Number(m.skill) || 1);

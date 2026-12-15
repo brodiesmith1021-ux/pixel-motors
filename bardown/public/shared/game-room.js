@@ -8,7 +8,6 @@ export const PHASE = { LOBBY: 'lobby', COUNTDOWN: 'countdown', QUESTION: 'questi
 export const MAX_PLAYERS = 8;
 export const DEFAULT_SETTINGS = { rounds: 10, answerTime: 20, revealSpeed: 1 };
 const COUNTDOWN_MS = 3500;
-const SCOREBOARD_MS = 6500;
 const FINAL_MS = 25000;
 const PUBLIC_AUTOSTART_MS = 20000;
 
@@ -214,12 +213,24 @@ export class GameRoom {
     this.lastResults = order.map(r => ({ playerId: r.playerId, name: r.name, text: r.text, display: r.display || null, valid: r.valid, reason: r.reason || null, points: r.points, tier: r.tier, dupes: r.dupes || 0, total: r.total, source: r.source || null, avatar: this.players.get(r.playerId)?.avatar || null }));
     this.history.push({ round: this.round, question: { id: this.question.id, text: this.question.text }, results: this.lastResults });
     const ms = revealDuration(this.lastResults, this.settings.revealSpeed);
-    this.setPhase(PHASE.REVEAL, ms, () => this.setPhase(PHASE.SCOREBOARD, SCOREBOARD_MS, () => this.nextQuestion()));
+    // straight from the last shot into the next question: no waiting between rounds
+    this.skipVotes = new Set();
+    this.setPhase(PHASE.REVEAL, ms, () => this.nextQuestion());
+  }
+
+  /** Skip the rest of the shot replays once every connected real player has asked to. */
+  voteSkip(id) {
+    if (this.phase !== PHASE.REVEAL) return;
+    const p = this.players.get(id); if (!p || p.isBot) return;
+    this.skipVotes.add(id);
+    const humans = this.connectedHumans;
+    if (humans.every(h => this.skipVotes.has(h.id))) { this.nextQuestion(); return; }
+    this.changed();
   }
 
   finish() {
     const standings = this.standings();
-    this.final = { standings, matchId: this.matchId, rounds: this.history.length, humans: this.humans.length };
+    this.final = { standings, matchId: this.matchId, rounds: this.history.length, humans: this.humans.length, history: this.history };
     try { this.onMatchEnd(this, standings); } catch (e) { console.error(e); }
     for (const p of this.players.values()) p.ready = p.isBot;
     this.setPhase(PHASE.FINAL, FINAL_MS, () => {
@@ -313,6 +324,8 @@ export class GameRoom {
       results: showAnswers ? this.lastResults : null,
       final: this.phase === PHASE.FINAL ? this.final : null,
       chat: this.chat.slice(-25),
+      skipVotes: this.phase === PHASE.REVEAL && this.skipVotes ? this.skipVotes.size : 0,
+      youSkipped: !!(forId && this.phase === PHASE.REVEAL && this.skipVotes?.has(forId)),
     };
   }
 }
