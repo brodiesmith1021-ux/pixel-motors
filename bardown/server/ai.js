@@ -64,20 +64,22 @@ export function createAiJudge(stores) {
         output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
-        messages: [{ role: 'user', content: `Prompt: ${question.text}\nAnswers to judge (JSON array):\n${JSON.stringify(todo)}` }],
+        messages: [{ role: 'user', content: `Prompt: ${question.text}\nAnswers to judge, in order (JSON array) — return one verdict per answer in the same order:\n${JSON.stringify(todo)}` }],
       });
       if (resp.stop_reason === 'refusal') throw new Error('model declined');
       const text = resp.content.filter(b => b.type === 'text').map(b => b.text).join('');
       const parsed = JSON.parse(text);
-      for (const v of parsed.verdicts || []) {
-        const key = compact(v.answer); if (!key) continue;
+      const verdicts = parsed.verdicts || [];
+      verdicts.forEach((v, i) => {
+        // verdicts come back in the order they were asked; fall back to the echoed text otherwise
+        const key = compact(verdicts.length === todo.length ? todo[i] : v.answer); if (!key) return;
         const obscurity = Math.max(0, Math.min(100, Math.round(Number(v.obscurity) || 0)));
         const name = String(v.canonical || v.answer).slice(0, 60);
         const verdict = v.valid ? { valid: true, name, key: compact(name) || key, obscurity } : { valid: false, reason: String(v.reason || 'Not a valid answer').slice(0, 60) };
         out[key] = verdict;
         stores.aiCache.set(question.id + ':' + key, verdict);
         if (v.valid) stores.learned.add(question.id, name, obscurity);
-      }
+      });
     } catch (e) {
       if (e instanceof Anthropic.AuthenticationError) console.error('[ai] authentication failed - check ANTHROPIC_API_KEY');
       else if (e instanceof Anthropic.RateLimitError) console.warn('[ai] rate limited; unknown answers fall back to the database');
