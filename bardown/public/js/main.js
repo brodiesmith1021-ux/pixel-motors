@@ -652,8 +652,10 @@ function openSettings() {
     toast('Saved!', 'good'); closeModal();
     if (screen?.name === 'home') screen.update();
   });
-  $('#set-reset', m.el).addEventListener('click', () => {
-    if (!confirm('Reset your profile? Coins, gear and stats on this device will be wiped.')) return;
+  // in-page confirmation (confirm() dialogs are blocked in some embeds)
+  let armed = false;
+  $('#set-reset', m.el).addEventListener('click', e => {
+    if (!armed) { armed = true; e.currentTarget.textContent = 'TAP AGAIN TO WIPE'; toast('This wipes coins, gear and stats on this device', 'err'); return; }
     store.resetProfile(); location.reload();
   });
 }

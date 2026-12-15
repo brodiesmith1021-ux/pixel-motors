@@ -25,6 +25,8 @@ export class Net extends Emitter {
     const custom = this.getProfile().serverUrl;
     if (custom) return custom.replace(/^http/, 'ws').replace(/\/$/, '') + '/ws';
     if (location.protocol === 'file:') return null;
+    // hosted as a claude.ai artifact there is no game server beside the page: go straight to practice mode
+    if (location.pathname.includes('/_f/') || /claudeusercontent\.com$/.test(location.hostname)) return null;
     return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
   }
 
