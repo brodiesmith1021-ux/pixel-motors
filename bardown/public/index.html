@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#0b1640">
+  <meta name="description" content="BAR DOWN! — the pixel-art hockey guessing game. Give the answer nobody else thinks of and snipe it bar down.">
+  <title>BAR DOWN! — Hockey Guessing Game</title>
+  <link rel="preload" href="assets/fonts/pixelify-sans-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/silkscreen-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Crect width='8' height='8' fill='%230b1640'/%3E%3Crect x='1' y='3' width='6' height='3' fill='%23111'/%3E%3Crect x='1' y='3' width='6' height='1' fill='%23555'/%3E%3Crect x='0' y='1' width='8' height='1' fill='%23e23b3b'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="arena" aria-hidden="true"></canvas>
+  <div id="app">
+    <header id="topbar">
+      <div class="tb-left">
+        <button class="sq-btn" data-action="profile" aria-label="Your profile" title="Profile"><span data-icon="user"></span></button>
+        <button class="sq-btn" data-action="menu" aria-label="Main menu" title="Menu"><span data-icon="menu"></span></button>
+        <button class="sq-btn" data-action="chat" aria-label="Chat" title="Chat"><span data-icon="chat"></span><i class="dot hidden" id="chat-dot"></i></button>
+      </div>
+      <div class="tb-right">
+        <div class="level-pill" id="level-pill" title="Level"><b id="lvl">1</b><span class="xpbar"><i id="xpfill"></i></span></div>
+        <div class="coin-pill" title="Coins"><span data-icon="coin"></span><b id="coins">0</b><button class="plus" data-action="daily" aria-label="Earn coins"><span data-icon="plus"></span></button></div>
+        <button class="avatar-btn" data-action="shop" aria-label="Locker / Pro Shop"><canvas id="tb-avatar" width="32" height="32"></canvas></button>
+      </div>
+    </header>
+    <main id="screen" aria-live="polite"></main>
+    <footer id="statusbar"><span id="net-status"></span></footer>
+  </div>
+  <aside id="chat-drawer" class="panel hidden" aria-label="Chat">
+    <div class="drawer-head"><b>ROOM CHAT</b><button class="x-btn" data-action="chat" aria-label="Close chat"><span data-icon="close"></span></button></div>
+    <div id="chat-log" class="chat-log"></div>
+    <form id="chat-form" class="chat-form" autocomplete="off"><input id="chat-input" maxlength="120" placeholder="Say something nice..." aria-label="Chat message"><button class="btn btn-blue btn-sm">SEND</button></form>
+  </aside>
+  <div id="modal-root"></div>
+  <div id="toast-root" aria-live="assertive"></div>
+  <noscript><p class="noscript">BAR DOWN! needs JavaScript to play.</p></noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

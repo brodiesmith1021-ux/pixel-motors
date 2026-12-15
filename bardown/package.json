@@ -1,0 +1,16 @@
+{
+  "name": "bar-down",
+  "version": "1.0.0",
+  "description": "BAR DOWN! - a pixel-art multiplayer hockey niche-answer guessing game",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node --test tests/"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "ws": "^8.18.0"
+  }
+}
