@@ -51,6 +51,12 @@ Open the page in two browsers (or send a friend the room code) to play online.
   articles ("the"), small typos ("Pancaks" counts as Pancakes) and synonyms ("USA" = "United
   States" = "America"). Answers from the wrong category ("Hamburger" for breakfast) and
   gibberish score 0. If several players give the same answer, each of them loses points.
+  Typo forgiveness is strict: a correctly spelled real word that isn't on the list is simply
+  wrong. It is never "corrected" into a nearby answer ("prone" is not Phone, "sacred" is not
+  Scared). The check uses a bundled list of about 29,000 common English words (SCOWL, see
+  `public/shared/data/LICENSE-scowl.txt`) plus every answer in the game. Words like "tree" or
+  "cheese" are only dropped from the end of an answer when the question is about that kind of
+  thing, so "oak tree" counts for a tree but "cream cheese" doesn't count as the colour cream.
 - **Rarity tuning:** `RARITY_CONFIG` in `public/shared/scoring.js` (duplicate penalty, typo
   penalty, and how much real answer history counts). Once a question has enough answers from
   real players, how often people actually give each answer is blended into its rarity.

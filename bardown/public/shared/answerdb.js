@@ -7,6 +7,7 @@ import culture from './data/pools-culture.js';
 import things from './data/pools-things.js';
 import Q1 from './data/questions.js';
 import Q2 from './data/questions-more.js';
+import WORDS from './data/words.js';
 import { normalize, compact, editDistance, typoAllowance, variants, titleCase } from './normalize.js';
 
 export const POOL_SOURCES = { ...geo, ...nature, ...food, ...culture, ...things };
@@ -103,24 +104,59 @@ export function buildQuestion(qOrId, learned = null) {
   return res;
 }
 
+// Every correctly spelled word the game knows: common English plus every answer in every list.
+// Typo correction only runs when the player typed something that is NOT a real word, so a random
+// real word ("prone", "sacred") can never be "corrected" into an answer ("phone", "scared").
+let known = null;
+function knownWords() {
+  if (known) return known;
+  known = new Set(WORDS.split(' '));
+  const addName = n => { for (const w of normalize(n).split(' ')) if (w) known.add(w); known.add(compact(n)); };
+  for (const src of Object.values(POOL_SOURCES)) for (const it of parseList(src)) addName(it.name), it.aliases.forEach(a => known.add(a));
+  for (const q of QUESTIONS) if (q.list) for (const it of parseList(q.list)) addName(it.name), it.aliases.forEach(a => known.add(a));
+  return known;
+}
+/** True when every word typed is a real, correctly spelled word (so it is not a typo of something else). */
+export function isRealWords(raw) {
+  const k = knownWords(); const n = normalize(raw);
+  if (!n) return false;
+  return k.has(n.replace(/ /g, '')) || n.split(' ').every(w => k.has(w));
+}
+const sameStart = (a, b) => a[0] === b[0] || (a[0] === b[1] && a[1] === b[0]);
+
 /**
  * Resolve a raw answer for a question.
  * @returns {{status:'ok', rank, answer, fuzzy} | {status:'wrong', answer} | {status:'unknown'}}
  */
 export function lookup(bq, raw) {
-  const tries = variants(raw).map(v => v.replace(/ /g, ''));
+  const tries = variants(raw, bq.q.text).map(v => v.replace(/ /g, ''));
   for (const k of tries) {
     if (bq.index.has(k)) { const rank = bq.index.get(k); return { status: 'ok', rank, answer: bq.answers[rank], fuzzy: false }; }
   }
   // Fuzzy pass: closest alias within the typo allowance (ties -> more common answer).
+  // Only for genuine misspellings: real words that aren't on the list are just wrong.
   let best = null;
-  for (const k of tries) {
+  for (const k of isRealWords(raw) ? [] : tries) {
     const cap = typoAllowance(k.length); if (!cap) continue;
     for (const [alias, rank] of bq.index) {
-      if (Math.abs(alias.length - k.length) > cap || alias[0] !== k[0] && cap < 2) continue;
+      if (Math.abs(alias.length - k.length) > cap || !sameStart(alias, k)) continue;
       const d = editDistance(k, alias, cap);
       if (d <= cap && d <= typoAllowance(alias.length) && (!best || d < best.d || (d === best.d && rank < best.rank))) best = { d, rank };
     }
+  }
+  // A slip inside a phrase of real words ("peanut better", "blue wale"): every other word must match
+  // exactly and the one that differs may be off by a single letter.
+  if (!best && isRealWords(raw)) {
+    const iw = normalize(raw).split(' ');
+    if (iw.length > 1) bq.answers.forEach((a, rank) => {
+      if (best) return;
+      const aw = normalize(a.name).split(' ');
+      if (aw.length !== iw.length) return;
+      const diff = aw.map((w, i) => w === iw[i] ? -1 : i).filter(i => i >= 0);
+      if (diff.length !== 1) return;
+      const x = iw[diff[0]], y = aw[diff[0]];
+      if (Math.min(x.length, y.length) >= 3 && sameStart(x, y) && editDistance(x, y, 1) <= 1) best = { d: 1, rank };
+    });
   }
   if (best) return { status: 'ok', rank: best.rank, answer: bq.answers[best.rank], fuzzy: true };
   for (const k of tries) if (bq.outIndex.has(k)) return { status: 'wrong', answer: bq.outIndex.get(k) };

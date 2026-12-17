@@ -103,3 +103,21 @@ test('a full match runs, hides answers until the reveal, and produces standings'
 });
 
 test('every question id is reachable', () => { for (const x of QUESTIONS) assert.equal(QUESTION_BY_ID.get(x.id), x); });
+
+test('real words are never "corrected" into a different answer', () => {
+  const q = (text) => QUESTIONS.find(x => x.text === text);
+  const miss = (text, ans) => assert.equal(judgeAnswer(q(text), ans).valid, false, `${ans} should not count for "${text}"`);
+  const hit = (text, ans, want) => { const r = judgeAnswer(q(text), ans); assert.equal(r.valid, true, `${ans} should count for "${text}"`); if (want) assert.equal(r.display, want); };
+  miss("Name something you can't live without.", 'prone');      // not "phone"
+  miss('Name a hobby.', 'emitting');                             // not "knitting"
+  miss('Name an emotion.', 'sacred');                            // not "scared"
+  miss('Name something that has keys.', 'horse');                // not "house"
+  miss('Name a sport.', 'croaking');                             // not "breakdancing"
+  miss('Name a color.', 'cream cheese');                         // a food is not the colour cream
+  miss('Name an ice cream flavor.', 'lemon bars');
+  // genuine typos still count
+  hit('Name a food.', 'spagetti', 'Spaghetti');
+  hit('Name an animal.', 'blue wale', 'Blue Whale');
+  hit('Name an animal.', 'kangaro', 'Kangaroo');
+  hit('Name a tree.', 'oak tree', 'Oak');                // the suffix fits the question
+});

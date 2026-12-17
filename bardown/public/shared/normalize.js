@@ -48,18 +48,28 @@ export function editDistance(a, b, cap = 3) {
 }
 
 /** How many typos we forgive for a key of this length. Short words must be exact. */
-export function typoAllowance(len) { return len <= 4 ? 0 : len <= 7 ? 1 : len <= 12 ? 2 : 3; }
+export function typoAllowance(len) { return len <= 5 ? 0 : len <= 9 ? 1 : 2; }
 
 /** Generic words players tack on ("cheddar cheese", "oak tree", "mount everest") that we may strip. */
 export const GENERIC_SUFFIXES = ['sandwich', 'soup', 'cake', 'pie', 'tree', 'flower', 'bird', 'fish', 'dog', 'breed', 'sauce', 'game', 'juice', 'cheese', 'pasta', 'noodle', 'bean', 'river', 'lake', 'island', 'mountain', 'desert', 'sea', 'ocean', 'city', 'country', 'team', 'fruit', 'berry', 'nut', 'pepper', 'candy', 'bar', 'cereal', 'drink', 'cocktail', 'sport', 'dance', 'instrument', 'movie', 'show', 'song', 'band', 'animal', 'creature', 'shark', 'whale', 'bear', 'cat', 'hat', 'pose', 'knot', 'castle', 'bridge', 'painting', 'tea', 'color', 'colour', 'shape'];
 export const GENERIC_PREFIXES = ['mount', 'lake', 'river', 'the', 'a', 'an', 'saint', 'st', 'planet', 'dr', 'doctor', 'captain', 'king', 'queen', 'princess', 'prince', 'mister', 'sir'];
 
+// A trailing word may only be dropped when the question is about that kind of thing:
+// "oak tree" counts for "Name a tree", but "cream cheese" is not the colour cream.
+const SUFFIX_FITS = { dog: ['breed'], breed: ['dog'], colour: ['color'], color: ['colour'], creature: ['animal'], drink: ['beverage'], cocktail: ['drink'], tea: ['drink'], juice: ['drink'], band: ['singer', 'music'], song: ['music'], show: ['tv', 'television', 'cartoon'], movie: ['film'], sea: ['ocean', 'water'], ocean: ['sea', 'water'], lake: ['water'], river: ['water'] };
+function suffixFits(word, question) {
+  if (question == null) return true;
+  const q = new Set(normalize(question).split(' '));
+  return q.has(word) || (SUFFIX_FITS[word] || []).some(w => q.has(w));
+}
+
 /** Variants of an input worth trying when there is no exact hit. */
-export function variants(input) {
+export function variants(input, question = null) {
   const n = normalize(input); const out = new Set([n]);
   const words = n.split(' ');
   if (words.length > 1) {
-    if (GENERIC_SUFFIXES.includes(words[words.length - 1])) out.add(words.slice(0, -1).join(' '));
+    const last = words[words.length - 1];
+    if (GENERIC_SUFFIXES.includes(last) && suffixFits(last, question)) out.add(words.slice(0, -1).join(' '));
     if (GENERIC_PREFIXES.includes(words[0])) out.add(words.slice(1).join(' '));
   }
   return [...out].filter(Boolean);

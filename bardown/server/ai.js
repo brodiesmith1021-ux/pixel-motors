@@ -36,7 +36,7 @@ const SCHEMA = {
 
 const SYSTEM = `You are the referee for BAR DOWN!, a party game where players answer a prompt like "Name a breakfast food." with the most obscure answer they can think of that is still correct.
 For each submitted answer decide:
-- valid: true only if it is a real, specific thing that genuinely fits the prompt. Misspellings of a real valid answer are valid. Jokes, gibberish, vague words ("food", "stuff"), made-up things, offensive content, and answers that fit a different prompt are invalid.
+- valid: true only if it is a real, specific thing that genuinely fits the prompt. Misspellings of a real valid answer are valid. Jokes, gibberish, vague words ("food", "stuff"), made-up things, offensive content, and answers that fit a different prompt are invalid. If you are not confident the answer genuinely fits, mark it invalid.
 - canonical: the properly spelled common name of the thing (Title Case), or "" if invalid.
 - obscurity: 0-100, how unlikely a typical player would be to say it. 0-20 = one of the first things everyone says, 21-40 = well known, 41-60 = moderately niche, 61-80 = niche, 81-100 = something only an expert or enthusiast would think of. Use 0 if invalid.
 - reason: a few words explaining an invalid verdict, else "".
