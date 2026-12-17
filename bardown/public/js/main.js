@@ -87,6 +87,7 @@ function show(name, ...args) {
   if (name !== 'home') sfx('whoosh');
 }
 
+let revealTable = null; // the player's choice to show/hide standings over the full-screen reveal
 const SCREENS = {
   // ------------------------------------------------ main menu / lobby
   home() {
@@ -293,7 +294,7 @@ const SCREENS = {
           const lk = $('#locked'); lk.classList.remove('hidden');
           lk.innerHTML = `LOCKED IN: <b>${esc(r2.yourAnswer)}</b><div class="small muted">${waiting ? `Waiting for ${waiting} player${waiting > 1 ? 's' : ''}…` : 'Everyone is in!'}</div>`;
         }
-        $('#chips').innerHTML = r2.players.map(p => `<span class="chip ${p.submitted ? 'done' : ''} ${p.connected ? '' : 'gone'}"><canvas data-av="${avAttr(p.avatar, p.isBot)}"></canvas>${esc(p.name)} ${p.submitted ? icon('check', 14) : '…'}</span>`).join('');
+        $('#chips').innerHTML = r2.players.map(p => `<span class="chip ${p.submitted ? 'done' : ''} ${p.connected ? '' : 'gone'}"><canvas data-av="${avAttr(p.avatar, p.isBot)}"></canvas>${esc(p.name)}${p.hot >= 2 ? icon('fire', 14) : ''} ${p.submitted ? icon('check', 14) : '…'}</span>`).join('');
         paintAll($('#chips'));
       },
       frame() {
@@ -318,13 +319,16 @@ const SCREENS = {
   // ------------------------------------------------ shot reveal
   reveal() {
     screenEl.innerHTML = `
-      <div class="hud"><span class="pill">ROUND: <b>${room.round}/${room.totalRounds}</b></span><span class="pill" id="rv-count"></span><span class="pill"><span data-icon="people"></span><b>${room.players.length}</b></span><button class="btn btn-navy btn-sm skip-btn" data-action="skip" id="rv-skip">SKIP ▸▸</button></div>
-      <div class="reveal">
-        <div>
-          <div class="stage px"><canvas id="shot"></canvas></div>
-          <div class="panel shooter" id="shooter"><canvas id="sh-av"></canvas><div class="who"><div class="nm" id="sh-name"></div><div class="ans" id="sh-ans"></div><div class="why" id="sh-why"></div></div><div class="pts" id="sh-pts"></div></div>
+      <div class="rv-full ${revealTable ? 'tbl' : ''}" id="rv">
+        <canvas id="shot"></canvas>
+        <div class="rv-wipe" id="rv-wipe"></div>
+        <div class="rv-top">
+          <div class="rv-pills"><span class="pill">ROUND <b>${room.round}/${room.totalRounds}</b></span><span class="pill" id="rv-count"></span></div>
+          <div class="rv-q">${esc(room.question?.text || '')}</div>
+          <div class="rv-btns"><button class="btn btn-navy btn-sm" data-action="rv-table" title="Show or hide the standings (T)">${icon('chart', 16)} TABLE</button><button class="btn btn-navy btn-sm" data-action="fullscreen" title="Full screen (F)">⛶</button><button class="btn btn-gold btn-sm skip-btn" data-action="skip" id="rv-skip" title="Skip (Space)">SKIP ▸▸</button></div>
         </div>
-        <div class="panel feed" id="feed"></div>
+        <div class="rv-shooter panel" id="shooter"><canvas id="sh-av"></canvas><div class="who"><div class="nm" id="sh-name"></div><div class="ans" id="sh-ans"></div><div class="why" id="sh-why"></div></div><div class="pts" id="sh-pts"></div></div>
+        <aside class="rv-side panel feed" id="feed"></aside>
       </div>`;
     const scene = new ShotScene($('#shot'));
     scene.reduceMotion = S().settings.reduceMotion;
@@ -345,6 +349,8 @@ const SCREENS = {
       const pending = {}; results.forEach((r, i) => { if (!shown(i)) pending[r.playerId] = (pending[r.playerId] || 0) + r.points; });
       const before = {}; results.forEach(r => { before[r.playerId] = (r.total ?? 0) - r.points; });
       const stand = room.players.map(p => ({ ...p, live: p.score - (pending[p.id] || 0), gain: (p.score - (pending[p.id] || 0)) - (before[p.id] ?? p.score) })).sort((a, b) => b.live - a.live);
+      // the streak only shows once this round's shot for that player has been revealed
+      const liveHot = p => { const k = results.findIndex(r => r.playerId === p.id); return k >= 0 && !shown(k) ? Math.max(0, (p.hot || 0) - 1) : p.hot || 0; };
       const order = stand.map(p => p.id).join(',');
       const moved = lastOrder && lastOrder !== order ? new Map(lastOrder.split(',').map((id, k) => [id, k])) : null;
       lastOrder = order;
@@ -353,7 +359,7 @@ const SCREENS = {
         return `<div class="row ${i > cur && !finished ? 'pending' : ''} ${i === cur && !finished ? 'now' : ''}"><canvas data-av="${avAttr(r.avatar)}" style="width:24px;height:24px"></canvas><span class="a">${esc(r.name)}${done ? ` · <span class="tier-${r.tier}">${esc(r.display || r.text || '—')}</span>` : ''}</span><span class="p tier-${done ? r.tier : 'miss'}">${done ? '+' + r.points : '?'}</span></div>`;
       }).join('') + `<b class="st-h">STANDINGS</b><div class="standings">${stand.map((p, k) => {
         const up = moved && moved.has(p.id) && moved.get(p.id) > k;
-        return `<div class="srow ${p.id === S().id ? 'me' : ''} ${up ? 'up' : ''}"><span class="rk">${k === 0 ? icon('crown', 16) : k + 1}</span><span class="a">${esc(p.name)}</span>${p.gain > 0 ? `<span class="gain">+${p.gain}</span>` : ''}<span class="tot">${fmt(p.live)}</span></div>`;
+        return `<div class="srow ${p.id === S().id ? 'me' : ''} ${up ? 'up' : ''}"><span class="rk">${k === 0 ? icon('crown', 16) : k + 1}</span><span class="a">${esc(p.name)}${liveHot(p) >= 2 ? ` <span class="fire" title="ON FIRE: ${liveHot(p)} big shots in a row">${icon('fire', 14)}</span>` : ''}</span>${p.gain > 0 ? `<span class="gain">+${p.gain}</span>` : ''}<span class="tot">${fmt(p.live)}</span></div>`;
       }).join('')}</div>` + (finished ? `<div class="next-up">${room.round >= room.totalRounds ? 'FINAL RESULTS NEXT…' : 'NEXT QUESTION COMING UP…'}</div>` : '');
       paintAll($('#feed'));
     };
@@ -362,6 +368,7 @@ const SCREENS = {
     const setShooter = i => {
       const r = results[i];
       paintAvatar($('#sh-av'), r.avatar);
+      const card = $('#shooter'); card.style.animation = 'none'; void card.offsetWidth; card.style.animation = '';
       $('#sh-name').textContent = r.name + (r.playerId === S().id ? ' (YOU)' : '');
       $('#sh-ans').textContent = r.text ? `“${r.text}”` : '(no answer)';
       $('#sh-why').textContent = '';
@@ -374,6 +381,7 @@ const SCREENS = {
       const why = !r.valid ? (r.reason || 'No answer') : [r.display && r.display.toLowerCase() !== String(r.text).toLowerCase() ? `Counted as ${r.display}` : '', r.dupes ? `${r.dupes + 1} players said it — duplicate penalty` : '', r.source === 'ai' ? 'Verified by the AI judge' : ''].filter(Boolean).join(' · ');
       $('#sh-why').textContent = why;
       if (r.playerId === S().id && r.tier === 'legendary') toast('YOU WENT BAR DOWN!', 'good');
+      if (r.hot >= 2) { toast(`${r.playerId === S().id ? 'YOU ARE' : String(r.name).toUpperCase() + ' IS'} ON FIRE! ${r.hot} IN A ROW`, 'good'); sfx('levelup'); }
     };
     const me = {
       update() {
@@ -384,7 +392,7 @@ const SCREENS = {
       },
       frame(now) {
         if (!results.length) return;
-        if (!finishedShown && net.serverNow() - startAt >= total) { finishedShown = true; ptsShown = true; renderFeed(true); }
+        if (!finishedShown && net.serverNow() - startAt >= total) { finishedShown = true; ptsShown = true; renderFeed(true); $('#rv')?.classList.add('tbl'); }
         let el = net.serverNow() - startAt, i = 0;
         while (i < durs.length - 1 && el >= durs[i]) { el -= durs[i]; i++; }
         if (i !== cur) {
@@ -392,6 +400,7 @@ const SCREENS = {
           const goalie = results.length > 1 ? results[(i + 1) % results.length].avatar : null;
           scene.play(results[i], { elapsed: Math.max(0, el) * speed, speed, goalieAvatar: goalie, onEvent });
           setShooter(i); if (!finishedShown) renderFeed();
+          if (i > 0 && !S().settings.reduceMotion) { const w = $('#rv-wipe'); w.className = 'rv-wipe tier-bg-' + results[i - 1].tier; void w.offsetWidth; w.classList.add('go'); }
         }
         scene.frame(now);
         if (!ptsShown && scene.frac >= scene.P.title) { ptsShown = true; revealPts(cur); renderFeed(); }
@@ -867,7 +876,14 @@ const actions = {
   set(el) { net.act('settings', { settings: { [el.dataset.k]: Number(el.dataset.v) } }); },
   replay(el) { openReplay(Number(el.dataset.i)); },
   hl(el) { const h = highlights(room?.final); openReplay(Number(el.dataset.i), h); },
-  skip() { net.act('skip'); },
+  skip() { if (room?.phase === 'reveal' && !room.youSkipped) net.act('skip'); },
+  'rv-table'() { const r = $('#rv'); if (!r) return; revealTable = !r.classList.contains('tbl'); r.classList.toggle('tbl', revealTable); },
+  fullscreen() {
+    const d = document;
+    if (d.fullscreenElement) { d.exitFullscreen?.(); return; }
+    const p = d.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
+    if (!p) toast('Full screen isn\'t available here', 'err'); else p.catch(() => toast('Full screen isn\'t available here', 'err'));
+  },
   'to-lobby'() { net.act('lobby'); },
   again() { net.act('lobby'); net.act('start'); },
 };
@@ -883,6 +899,12 @@ let lastHover = null;
 document.addEventListener('keydown', e => {
   initAudio();
   if (e.key === 'Escape') { if (modal) closeModal(); else if (!$('#chat-drawer').classList.contains('hidden')) $('#chat-drawer').classList.add('hidden'); }
+  const typing = /INPUT|TEXTAREA/.test(document.activeElement?.tagName || '');
+  if (!typing && !modal && screen?.name === 'reveal' && !e.repeat) {
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); actions.skip(); }
+    if (e.key === 't' || e.key === 'T') actions['rv-table']();
+    if (e.key === 'f' || e.key === 'F') actions.fullscreen();
+  }
 });
 $('#chat-form').addEventListener('submit', e => { e.preventDefault(); const i = $('#chat-input'); if (i.value.trim() && room) net.act('chat', { text: i.value }); i.value = ''; });
 

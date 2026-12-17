@@ -37,6 +37,10 @@ Open the page in two browsers (or send a friend the room code) to play online.
   starts as soon as the last shot ends, and if every human in the room presses SKIP the rest of
   the reveal is skipped. The match ends on a final podium with a "play of the game" replay and
   a highlight reel of the best five shots.
+- **Full-screen reveal:** the shots fill the whole screen (on a phone held upright they run edge to
+  edge across the top). The standings slide in with TABLE or `T` and open by themselves after the
+  last shot. `Space` votes to skip, `F` toggles browser full screen. A coloured wipe runs
+  between shots, and two TOP SHELF/BAR DOWN shots in a row put a player ON FIRE.
 - **Shot cinematics:** a moving broadcast camera, skate-in with a hockey stop, hit-stop on
   impact, puck shadow and streaks, cracked glass, a "PING!" off the post, a glove snag, net
   ripple, a goal-light beacon, letter-by-letter titles, a points counter and announcer

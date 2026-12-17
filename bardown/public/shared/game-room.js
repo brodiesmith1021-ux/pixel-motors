@@ -156,7 +156,7 @@ export class GameRoom {
     this.matchId++;
     // Drop players who left during the previous match.
     for (const p of [...this.players.values()]) if (!p.connected) this.players.delete(p.id);
-    for (const p of this.players.values()) { p.score = 0; p.stats = newStats(); p.ready = p.isBot; }
+    for (const p of this.players.values()) { p.score = 0; p.hot = 0; p.stats = newStats(); p.ready = p.isBot; }
     this.questions = this.pickQuestions(this.settings.rounds);
     this.round = 0;
     this.history = [];
@@ -208,9 +208,10 @@ export class GameRoom {
     for (const r of order) {
       const p = this.players.get(r.playerId); if (!p) continue;
       p.score += r.points; r.total = p.score;
+      p.hot = r.tier === 'epic' || r.tier === 'legendary' ? (p.hot || 0) + 1 : 0; r.hot = p.hot; // ON FIRE streak
       const s = p.stats; s.answered += r.text ? 1 : 0; s[r.tier] = (s[r.tier] || 0) + 1; if (r.points > s.best) { s.best = r.points; s.bestAnswer = r.display || r.text; }
     }
-    this.lastResults = order.map(r => ({ playerId: r.playerId, name: r.name, text: r.text, display: r.display || null, valid: r.valid, reason: r.reason || null, points: r.points, tier: r.tier, dupes: r.dupes || 0, total: r.total, source: r.source || null, avatar: this.players.get(r.playerId)?.avatar || null }));
+    this.lastResults = order.map(r => ({ playerId: r.playerId, name: r.name, text: r.text, display: r.display || null, valid: r.valid, reason: r.reason || null, points: r.points, tier: r.tier, dupes: r.dupes || 0, total: r.total, hot: r.hot || 0, source: r.source || null, avatar: this.players.get(r.playerId)?.avatar || null }));
     this.history.push({ round: this.round, question: { id: this.question.id, text: this.question.text }, results: this.lastResults });
     const ms = revealDuration(this.lastResults, this.settings.revealSpeed);
     // straight from the last shot into the next question: no waiting between rounds
@@ -320,7 +321,7 @@ export class GameRoom {
       submittedCount: this.answers.size,
       youSubmitted: forId ? this.answers.has(forId) : false,
       yourAnswer: forId && this.answers.has(forId) ? this.answers.get(forId).text : null,
-      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, isBot: !!p.isBot, skill: p.skill || null, ready: !!p.ready, connected: p.connected, score: p.score, avatar: p.avatar || null, level: p.level || 1, submitted: this.answers.has(p.id) })),
+      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, isBot: !!p.isBot, skill: p.skill || null, ready: !!p.ready, connected: p.connected, score: p.score, hot: p.hot || 0, avatar: p.avatar || null, level: p.level || 1, submitted: this.answers.has(p.id) })),
       results: showAnswers ? this.lastResults : null,
       final: this.phase === PHASE.FINAL ? this.final : null,
       chat: this.chat.slice(-25),

@@ -346,3 +346,46 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after 
 @media (prefers-reduced-motion: reduce) { .qcard, .qcard .qtext, .pod, .pod .block, .all-in, .standings .srow.up { animation: none; } }
 .final-hl > * { min-width: 0; }
 .final-hl .stage canvas { max-width: 100%; }
+
+/* ---- full-screen shot reveal */
+body[data-screen="reveal"] #topbar, body[data-screen="reveal"] #statusbar { display: none; }
+body[data-screen="reveal"] #screen { padding: 0; }
+.rv-full { position: fixed; inset: 0; z-index: 20; background: #02040f; overflow: hidden; }
+.rv-full #shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+.rv-top { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 10px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; background: linear-gradient(rgba(2, 4, 15, .78), rgba(2, 4, 15, 0)); pointer-events: none; }
+.rv-top > * { pointer-events: auto; }
+.rv-pills { display: flex; gap: 8px; flex-shrink: 0; }
+.rv-pills .pill { font-size: 13px; padding: 4px 10px; }
+.rv-q { flex: 1; min-width: 0; text-align: center; font-weight: 700; font-size: 16px; color: #fff; text-shadow: 2px 2px 0 var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-btns { display: flex; gap: 8px; flex-shrink: 0; }
+.rv-btns .btn { display: inline-flex; align-items: center; gap: 6px; }
+.rv-shooter { position: absolute; left: 12px; top: 58px; display: flex; align-items: center; gap: 10px; padding: 8px 12px; max-width: min(400px, 30vw); background: rgba(13, 26, 82, .88); animation: slide-r .35s steps(5) both; }
+.rv-shooter canvas { width: 40px; height: 40px; }
+.rv-shooter .who { min-width: 0; }
+.rv-shooter .nm { font-weight: 700; font-size: 15px; }
+.rv-shooter .ans { font-size: 20px; font-weight: 700; color: var(--gold); overflow-wrap: anywhere; line-height: 1.1; }
+.rv-shooter .why { font-family: var(--small); font-size: 10px; color: #9fb2d9; }
+.rv-shooter .pts { font-size: 30px; font-weight: 700; text-shadow: 3px 3px 0 var(--ink); min-width: 64px; text-align: right; }
+.rv-shooter .pts.show { animation: pop .3s steps(3); }
+.rv-side { position: absolute; right: 12px; top: 58px; max-height: calc(100% - 70px); width: 270px; overflow-y: auto; background: rgba(13, 26, 82, .9); transform: translateX(calc(100% + 24px)); transition: transform .3s steps(6); }
+.rv-full.tbl .rv-side { transform: none; }
+.rv-wipe { position: absolute; inset: 0; pointer-events: none; transform: translateX(-130%) skewX(-18deg); background: #0a1440; box-shadow: 0 0 0 14px var(--gold); }
+.rv-wipe.go { animation: wipe .45s steps(9) both; }
+.rv-wipe.tier-bg-legendary { box-shadow: 0 0 0 14px var(--t-legendary); } .rv-wipe.tier-bg-epic { box-shadow: 0 0 0 14px var(--t-epic); } .rv-wipe.tier-bg-rare { box-shadow: 0 0 0 14px var(--t-rare); } .rv-wipe.tier-bg-uncommon { box-shadow: 0 0 0 14px var(--t-uncommon); }
+@keyframes wipe { 0% { transform: translateX(-130%) skewX(-18deg); } 45%, 55% { transform: translateX(0) skewX(-18deg); } 100% { transform: translateX(130%) skewX(-18deg); } }
+@keyframes slide-r { 0% { transform: translateX(-40px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@media (max-width: 760px) { .rv-q { display: none; } .rv-top { justify-content: space-between; } .rv-btns .btn { padding: 6px 9px 8px; font-size: 12px; } }
+/* phones held upright: the picture across the top at full width, the rest below it */
+@media (orientation: portrait) {
+  .rv-full { display: flex; flex-direction: column; overflow-y: auto; }
+  .rv-top { position: static; background: none; flex-wrap: wrap; }
+  .rv-q { display: block; order: 3; flex-basis: 100%; white-space: normal; font-size: 15px; }
+  .rv-full #shot { position: static; width: 100%; height: auto; aspect-ratio: 16 / 9; flex-shrink: 0; }
+  .rv-wipe { top: 0; bottom: auto; height: 60vw; }
+  .rv-shooter { position: static; margin: 10px 12px 0; max-width: none; }
+  .rv-shooter .who { flex: 1; }
+  .rv-side, .rv-full.tbl .rv-side { position: static; transform: none; width: auto; margin: 10px 12px 14px; overflow: visible; }
+  .rv-btns [data-action="rv-table"] { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .rv-shooter, .rv-wipe.go { animation: none; } }
+.fire { display: inline-flex; vertical-align: middle; animation: blink .5s steps(2) infinite; }
