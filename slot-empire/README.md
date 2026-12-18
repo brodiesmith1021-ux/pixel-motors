@@ -23,7 +23,7 @@ You can also pull the lever, or click the reels or the machine's SPIN button.
 - **3 reels that grow to 5** with the Extra Reel upgrade. Cherries, lemons, bells, BARs, sevens, coins, diamonds, wilds, bonus tickets and jackpot crowns.
 - **25 upgrades** with multiple levels. The 10 street upgrades are available from the start: Luck, Spin Speed, Payout Multiplier, Better Reels (replaces junk symbols), Extra Reel, Jackpot Chance, Bonus Spins, Machine Quality (visibly repairs the Rust Bucket), Auto Spin and Coin Bonus.
 - **15 more upgrades unlock as you reach new areas:**
-  - The Backroom: Cashback, Experience, Loaded Dice, High Roller
+  - The Backroom: Cashback, Experience, Loaded Dice, High Roller (max bet $500 to $100K)
   - Neon Casino: Hot Streak, Event Magnet, Wildfire
   - The Grand: Golden Touch, Bank Interest
   - Billionaire's Club: Mega Jackpot, Free Spin Frenzy, Diamond Mine

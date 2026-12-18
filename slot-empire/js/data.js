@@ -55,8 +55,9 @@
       fmt: l => '+' + Math.round(l * 30) + '% XP' },
     { id: 'dice', loc: 1, name: 'Loaded Dice', icon: 'dice', desc: 'Extra nudges toward matching symbols.', max: 15, base: 45000, growth: 1.85,
       fmt: l => '+' + (l * 0.8).toFixed(1) + '% nudge' },
-    { id: 'highroller', loc: 1, name: 'High Roller', icon: 'chart', desc: 'Raises the max bet on every machine.', max: 10, base: 60000, growth: 2.1,
-      fmt: l => 'Max bet x' + (1 + l * 0.5).toFixed(1) },
+    { id: 'highroller', loc: 1, name: 'High Roller', icon: 'chart', desc: 'Raises your max bet, up to $100K.', max: 10, base: 100, growth: 1.75,
+      costs: [100, 180, 320, 560, 1000, 1800, 3200, 5500, 9000, 15000],
+      fmt: l => l ? 'Max bet ' + SE.fmtShort(SE.HIGH_ROLLER[l - 1]) : 'Machine max' },
     { id: 'streak', loc: 2, name: 'Hot Streak', icon: 'flame', desc: 'Back-to-back wins pay more (up to 5 in a row).', max: 10, base: 200000, growth: 2,
       fmt: l => '+' + (l * 4) + '% per win' },
     { id: 'magnet', loc: 2, name: 'Event Magnet', icon: 'magnet', desc: 'Random events come sooner and last longer.', max: 8, base: 260000, growth: 2.2,
@@ -80,6 +81,7 @@
     { id: 'midas', loc: 5, name: 'Midas Reels', icon: 'gold7', desc: 'Golden Sevens appear on the reels for good.', max: 10, base: 2500000000, growth: 2.1,
       fmt: l => l ? 'Gold odds ' + (l * 10) + '%' : 'None' }
   ];
+  SE.HIGH_ROLLER = [500, 1000, 2000, 3500, 6000, 10000, 18000, 30000, 55000, 100000];   // max bet per High Roller level
   SE.UPG = {}; SE.UPGRADES.forEach(u => SE.UPG[u.id] = u);
   SE.upgradeCost = (u, lvl) => u.costs ? u.costs[lvl] : Math.round(u.base * Math.pow(u.growth, lvl));
 

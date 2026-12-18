@@ -54,7 +54,7 @@
   SE.netWorth = s => s.money + s.invested;
   SE.machine = s => SE.MACH[s.machine];
   SE.reelCount = s => 3 + s.upg.extra;
-  SE.maxBet = s => Math.round(SE.machine(s).maxBet * (1 + s.upg.highroller * 0.5));
+  SE.maxBet = s => Math.max(SE.machine(s).maxBet, s.upg.highroller ? SE.HIGH_ROLLER[s.upg.highroller - 1] : 0);
   SE.upgUnlocked = (s, u) => !u.loc || s.unlockedLoc >= u.loc;
   SE.spinDur = s => SE.spinTime(s.upg.speed) * (1 - s.upg.warp * 0.08);
   SE.autoDur = s => SE.autoDelay(s.upg.auto) * (1 - s.upg.warp * 0.08);
