@@ -6,7 +6,23 @@
 
   // ---------------------------------------------------------------- save / load
   SE.save = function () {
-    try { SE.state.lastSave = Date.now(); localStorage.setItem(SE.SAVE_KEY, JSON.stringify(SE.state)); } catch (e) { /* storage full or blocked */ }
+    SE.state.lastSave = Date.now();
+    try { localStorage.setItem(SE.SAVE_KEY, JSON.stringify(SE.state)); } catch (e) { /* storage full or blocked */ }
+    if (SE.CLOUD) SE.CLOUD.push(false);
+  };
+  SE.saveNow = function () { SE.save(); if (SE.CLOUD) SE.CLOUD.push(true); };
+  // swap in a save loaded from elsewhere (the cloud)
+  SE.adoptState = function (raw) {
+    const settings = SE.state.settings;
+    SE.state = SE.migrate(raw);
+    if (!raw.settings) SE.state.settings = settings;
+    SE.isNewGame = false;
+    G.reels = null; G.auto = false; G.event = null; G.mods = {}; G.pendingWin = 0; G.shownMoney = SE.state.money;
+    G.shownLevel = SE.state.level;
+    try { localStorage.setItem(SE.SAVE_KEY, JSON.stringify(SE.state)); } catch (e) { /* storage blocked */ }
+    A.applySettings && A.applySettings();
+    if (G.screen === 'game') { SE.CHAR.state.bubble = null; layout(); A.playSong(SE.SCENES.list[SE.state.loc]); }
+    SE.UI.refreshAll();
   };
   SE.load = function () {
     let s = null;
@@ -20,8 +36,8 @@
     SE.state = SE.newState(); SE.state.settings = settings;
     G.reels = null; G.auto = false; G.event = null; G.mods = {}; G.pendingWin = 0; G.shownMoney = SE.state.money;
     SE.CHAR.state.bubble = null;
-    SE.save();
-    G.locShown = 0;
+    SE.saveNow();
+    G.locShown = 0; G.shownLevel = 1;
     SE.UI.refreshAll();
   };
 
@@ -161,10 +177,10 @@
   // ---------------------------------------------------------------- spinning
   SE.canSpin = function () {
     const s = SE.state;
-    return G.screen === 'game' && G.phase === 'idle' && G.bigwinT <= 0 && !$('modal').offsetParent && (s.freeSpins > 0 || s.money >= Math.min(s.bet, SE.machine(s).maxBet) || affordableBet() > 0);
+    return G.screen === 'game' && G.phase === 'idle' && G.bigwinT <= 0 && !$('modal').offsetParent && (s.freeSpins > 0 || s.money >= Math.min(s.bet, SE.maxBet(s)) || affordableBet() > 0);
   };
   function affordableBet() {
-    const s = SE.state; const steps = SE.betSteps(SE.machine(s).maxBet);
+    const s = SE.state; const steps = SE.betSteps(SE.maxBet(s));
     let b = 0; for (const v of steps) if (v <= s.money) b = v;
     return b;
   }
@@ -176,8 +192,7 @@
       return false;
     }
     A.init();
-    const m = SE.machine(s);
-    if (s.bet > m.maxBet) s.bet = m.maxBet;
+    if (s.bet > SE.maxBet(s)) s.bet = SE.maxBet(s);
     if (s.freeSpins <= 0 && s.money < s.bet) { s.bet = affordableBet(); SE.UI.refreshBet(); if (!s.bet) { SE.UI.showBroke(true); return false; } }
     ensureReels();
     const before = s.money;
@@ -185,7 +200,7 @@
     const out = SE.spin(s, mods);
     if (!out) return false;
     G.outcome = out;
-    G.pendingWin = out.win + out.tribute + (out.kicked ? out.bet : 0);
+    G.pendingWin = out.win + out.tribute + out.cashback + (out.kicked ? out.bet : 0);
     G.shownMoney = before - (out.free ? 0 : out.bet);
     G.win = null; G.led = out.free ? 'FREE SPIN ' + s.freeSpins : 'GOOD LUCK';
     G.phase = 'lever'; G.leverT = 0; G.lights = 'spin';
@@ -204,7 +219,7 @@
 
   function launchReels() {
     const s = SE.state;
-    const dur = SE.spinTime(s.upg.speed);
+    const dur = SE.spinDur(s);
     startReels(G.reels, G.outcome.grid, dur, G.anticip, SE.reelTable(s, G.mods));
     G.phase = 'spin';
     A.spinLoop(true, s.upg.speed > 6 ? 40 : 55);
@@ -241,11 +256,14 @@
         G.bigwinT = tier === 'big' ? 2.0 : 3.2;
       }
       if (o.surge) { FX.text('NEON SURGE x2', L.cx, topY - 22, '#ff7ad0', 1, 2); }
+      if (o.touch) { FX.text('GOLDEN TOUCH x2', L.cx, topY - 32, '#ffd23a', 1, 2); FX.sparks(L.cx, topY, 20, '#ffd23a'); }
+      if (s.upg.streak && s.streak >= 2) FX.text('HOT STREAK ' + Math.min(5, s.streak - 1) + 'x', L.cx, topY + 14, '#ff9a2a', 1, 1.4);
     } else if (!o.ev.bonus) {
       G.led = o.kicked ? 'KICKED IT!' : ['TRY AGAIN', 'SO CLOSE', 'NO LUCK', 'SPIN AGAIN'][(Math.random() * 4) | 0];
       if (o.kicked) { A.sfx('kick'); FX.doShake(4); FX.text('BET REFUNDED', L.cx, topY - 4, '#7aff7a'); FX.pour(trayX, trayY, 4); }
       else A.sfx('lose');
     }
+    if (o.cashback > 0) FX.text('+' + SE.fmtShort(o.cashback) + ' CASHBACK', L.cx, topY + 18, '#7aff7a', 1, 1.2);
     if (o.tribute > 0 && o.win <= 0) FX.text('+' + SE.fmtShort(o.tribute) + ' TRIBUTE', L.cx, topY + 8, '#ffe080', 1, 1.2);
     if (o.ev.bonus) {
       G.lights = 'big'; G.lightsT = 2.5;
@@ -282,9 +300,19 @@
       achs.forEach((a, i) => setTimeout(() => { SE.UI.toast(a.icon, 'Achievement: ' + a.name, '+' + SE.fmt(a.reward)); A.sfx('achieve'); }, 400 + (pass * 3 + i) * 700));
     }
     const newLocs = SE.checkLocations(s);
+    s.level = SE.levelFromXp(s.xp);
     const r = SE.rankIndex(s);
-    if (r > s.rank) { s.rank = r; SE.UI.toast('crown', 'LEVEL UP! Level ' + (r + 1), SE.RANKS[r][1]); A.sfx('levelup'); }
-    if (newLocs.length) setTimeout(() => SE.UI.locationUnlocked(newLocs[newLocs.length - 1]), delay || 500);
+    if (r > s.rank) { s.rank = r; SE.UI.toast('crown', 'NEW TITLE: ' + SE.RANKS[r][1], 'Your reputation grows'); A.sfx('levelup'); }
+    if (s.level > (G.shownLevel || 1)) {
+      const L0 = G.shownLevel || 1, step = s.level < 10 ? 1 : 5 * Math.pow(10, Math.max(0, Math.floor(Math.log10(s.level)) - 1));
+      if (Math.floor(s.level / step) > Math.floor(L0 / step)) { SE.UI.toast('xp', 'LEVEL UP! Level ' + SE.fmtInt(s.level), 'Payouts x' + SE.levelBonus(s.level).toFixed(3) + ' from level'); A.sfx('levelup'); }
+      G.shownLevel = s.level;
+    }
+    if (newLocs.length) {
+      setTimeout(() => SE.UI.locationUnlocked(newLocs[newLocs.length - 1]), delay || 500);
+      const n = SE.UPGRADES.filter(u => newLocs.includes(u.loc)).length;
+      if (n) { setTimeout(() => SE.UI.toast('gift', n + ' NEW UPGRADES!', 'Unlocked in the Upgrades panel'), (delay || 500) + 400); }
+    }
   };
 
   // ---------------------------------------------------------------- random events
@@ -299,11 +327,13 @@
     const s = SE.state;
     const pool = EVENTS.filter(e => !e.need || e.need(s));
     const e = force ? EVENTS.find(x => x.id === force) : pool[(Math.random() * pool.length) | 0];
-    G.eventCD = 35 + Math.random() * 40;
+    G.eventCD = (35 + Math.random() * 40) * (1 - s.upg.magnet * 0.1);
+    const stretch = 1 + s.upg.magnet * 0.15;
     s.stats.events++;
     A.sfx('event');
     if (e.gift) { spawnGift(); SE.UI.toast('gift', e.name, e.desc); return; }
-    G.event = { def: e, spins: e.spins, until: e.secs ? G.t + e.secs : 0, total: e.spins || e.secs };
+    const sp = e.spins && Math.round(e.spins * stretch), secs = e.secs && e.secs * stretch;
+    G.event = { def: e, spins: sp, until: secs ? G.t + secs : 0, total: sp || secs };
     G.mods = Object.assign({}, e.mods);
     FX.doFlash(0.3, '#c890ff');
     SE.UI.eventBanner();
@@ -325,7 +355,7 @@
     if (!G.gift) return;
     G.gift = null; $('giftBtn').classList.add('hidden');
     A.init();
-    const bet = Math.max(1, Math.min(s.bet, SE.machine(s).maxBet));
+    const bet = Math.max(1, Math.min(s.bet, SE.maxBet(s)));
     const roll = Math.random();
     if (roll < 0.25 && s.upg.bonus > 0) {
       const n = 3 + (Math.random() * 4 | 0); s.freeSpins += n;
@@ -393,7 +423,7 @@
     if (!s.machines.includes(id) || G.phase !== 'idle') return;
     s.machine = id; A.machine = id;
     const m = SE.MACH[id];
-    if (s.bet > m.maxBet) s.bet = m.maxBet;
+    if (s.bet > SE.maxBet(s)) s.bet = SE.maxBet(s);
     A.sfx('whoosh'); FX.doFlash(0.4); FX.sparks(L.cx, L.my + 60, 40, '#ffffff');
     SE.UI.refreshAll(); SE.save();
   };
@@ -468,17 +498,26 @@
     // auto spin
     if (G.auto && G.phase === 'idle' && G.bigwinT <= 0) {
       G.autoWait += dt;
-      if (G.autoWait >= SE.autoDelay(s.upg.auto)) { G.autoWait = 0; if (!SE.doSpin(false)) G.auto = false; SE.UI.refreshAuto(); }
+      if (G.autoWait >= SE.autoDur(s)) { G.autoWait = 0; if (!SE.doSpin(false)) G.auto = false; SE.UI.refreshAuto(); }
     } else if (G.phase !== 'idle') G.autoWait = 0;
     // timed events
     if (G.event && G.event.until) { if (G.t >= G.event.until) endEvent(); }
+    // Bank Interest
+    if (G.screen === 'game' && s.upg.interest) {
+      G.intT = (G.intT || 0) + dt;
+      if (G.intT >= 30) {
+        G.intT = 0;
+        const gain = Math.floor(Math.min(s.money * s.upg.interest * 0.001, SE.maxBet(s) * 10 * s.upg.interest));
+        if (gain > 0) { s.money += gain; G.shownMoney += gain; FX.text('+' + SE.fmtShort(gain) + ' INTEREST', L.cx, L.my - 4, '#7aff7a', 1, 1.6); A.sfx('coins', 3); SE.progressCheck(); SE.UI.refreshAll(); }
+      }
+    }
     if (G.event) SE.UI.eventTick();
     if (G.gift) { G.gift.t += dt; if (G.gift.t > 14) { G.gift = null; $('giftBtn').classList.add('hidden'); } }
     // idle LED messages
     if (G.phase === 'idle' && !G.win && Math.floor(G.t / 3) !== G.ledTick) {
       G.ledTick = Math.floor(G.t / 3);
       const n = SE.state.freeSpins;
-      const msgs = n > 0 ? ['FREE SPINS ' + n] : ['INSERT COIN', 'JACKPOT ' + SE.fmtShort(SE.jackpotValue(s, Math.min(s.bet, SE.machine(s).maxBet))), 'PULL LEVER', SE.MACH[s.machine].name];
+      const msgs = n > 0 ? ['FREE SPINS ' + n] : ['INSERT COIN', 'JACKPOT ' + SE.fmtShort(SE.jackpotValue(s, Math.min(s.bet, SE.maxBet(s)))), 'PULL LEVER', SE.MACH[s.machine].name];
       if (!s.upg.jackpot) msgs.splice(1, 1);
       G.led = msgs[G.ledTick % msgs.length];
     }
@@ -603,8 +642,8 @@
   let rt = 0;
   window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(layout, 60); });
   window.addEventListener('orientationchange', () => setTimeout(layout, 200));
-  document.addEventListener('visibilitychange', () => { if (document.hidden) SE.save(); });
-  window.addEventListener('pagehide', SE.save);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) SE.saveNow(); });
+  window.addEventListener('pagehide', SE.saveNow);
   setInterval(() => { if (G.screen === 'game') SE.save(); }, 5000);
 
   // debug/test hooks (used by automated tests; harmless for players)
@@ -613,10 +652,12 @@
   // ---------------------------------------------------------------- boot
   function boot() {
     SE.load();
-    G.shownMoney = SE.state.money;
+    const localAtBoot = SE.isNewGame ? 0 : (SE.state.lastSave || 1);
+    G.shownMoney = SE.state.money; G.shownLevel = SE.state.level;
     SE.UI.init();
     layout();
     requestAnimationFrame(t => { last = t; frame(t); });
+    if (SE.CLOUD) SE.CLOUD.init(localAtBoot);
     const ld = $('loading'); ld.style.opacity = 0; setTimeout(() => ld.remove(), 450);
     // audio needs a user gesture
     const unlock = () => { A.init(); A.playSong(G.screen === 'menu' ? 'menu' : SE.SCENES.list[SE.state.loc]); window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock); };

@@ -46,7 +46,39 @@
     { id: 'auto', name: 'Auto Spin', icon: 'auto', desc: 'Spins for you. Upgrades cut the wait.', max: 5, base: 600, growth: 3.2,
       fmt: l => l ? 'Delay ' + SE.autoDelay(l).toFixed(1) + 's' : 'Locked' },
     { id: 'coin', name: 'Coin Bonus', icon: 'coin', desc: 'Coin symbols, events and bonus rounds pay more.', max: 15, base: 200, growth: 1.95,
-      fmt: l => '+' + Math.round(l * 40) + '%' }
+      fmt: l => '+' + Math.round(l * 40) + '%' },
+
+    // ---- unlocked by reaching new locations (loc = location index)
+    { id: 'cashback', loc: 1, name: 'Cashback', icon: 'refund', desc: 'Get part of every losing bet back.', max: 15, base: 30000, growth: 1.85,
+      fmt: l => l ? Math.round(l * 2) + '% back' : 'None' },
+    { id: 'xp', loc: 1, name: 'Experience', icon: 'xp', desc: 'Earn more XP from every spin.', max: 20, base: 25000, growth: 1.8,
+      fmt: l => '+' + Math.round(l * 30) + '% XP' },
+    { id: 'dice', loc: 1, name: 'Loaded Dice', icon: 'dice', desc: 'Extra nudges toward matching symbols.', max: 15, base: 45000, growth: 1.85,
+      fmt: l => '+' + (l * 0.8).toFixed(1) + '% nudge' },
+    { id: 'streak', loc: 2, name: 'Hot Streak', icon: 'flame', desc: 'Back-to-back wins pay more (up to 5 in a row).', max: 10, base: 200000, growth: 2,
+      fmt: l => '+' + (l * 4) + '% per win' },
+    { id: 'magnet', loc: 2, name: 'Event Magnet', icon: 'magnet', desc: 'Random events come sooner and last longer.', max: 8, base: 260000, growth: 2.2,
+      fmt: l => l ? Math.round(l * 10) + '% sooner' : 'Normal' },
+    { id: 'wildfire', loc: 2, name: 'Wildfire', icon: 'wild', desc: 'More Wild Stars on the reels.', max: 10, base: 320000, growth: 2,
+      fmt: l => l ? '+' + Math.round(l * 35) + '% wilds' : 'Normal' },
+    { id: 'touch', loc: 3, name: 'Golden Touch', icon: 'handcoin', desc: 'A chance to double any win.', max: 15, base: 2000000, growth: 1.9,
+      fmt: l => (l * 2) + '% chance' },
+    { id: 'highroller', loc: 3, name: 'High Roller', icon: 'chart', desc: 'Raises the max bet on every machine.', max: 10, base: 3000000, growth: 2.1,
+      fmt: l => 'Max bet x' + (1 + l * 0.5).toFixed(1) },
+    { id: 'interest', loc: 3, name: 'Bank Interest', icon: 'bank', desc: 'Your balance earns interest every 30s.', max: 10, base: 4000000, growth: 2.2,
+      fmt: l => l ? (l * 0.1).toFixed(1) + '% / 30s' : 'None' },
+    { id: 'mega', loc: 4, name: 'Mega Jackpot', icon: 'crown', desc: 'Jackpots pay a lot more.', max: 12, base: 120000000, growth: 1.9,
+      fmt: l => '+' + (l * 25) + '% jackpot' },
+    { id: 'frenzy', loc: 4, name: 'Free Spin Frenzy', icon: 'ticket', desc: 'Bonus rounds pay a bigger multiplier.', max: 10, base: 150000000, growth: 2,
+      fmt: l => '+x' + (l * 0.5).toFixed(1) + ' bonus' },
+    { id: 'mine', loc: 4, name: 'Diamond Mine', icon: 'diamond', desc: 'More diamonds on the reels.', max: 10, base: 200000000, growth: 2,
+      fmt: l => l ? '+' + (l * 30) + '% diamonds' : 'Normal' },
+    { id: 'cosmic', loc: 5, name: 'Cosmic Fortune', icon: 'planet', desc: 'Multiplies every payout.', max: 20, base: 1200000000, growth: 1.8,
+      fmt: l => 'x' + (1 + l * 0.15).toFixed(2) },
+    { id: 'warp', loc: 5, name: 'Time Warp', icon: 'hourglass', desc: 'Faster spins and faster auto spin.', max: 8, base: 1600000000, growth: 2.2,
+      fmt: l => '-' + (l * 8) + '% time' },
+    { id: 'midas', loc: 5, name: 'Midas Reels', icon: 'gold7', desc: 'Golden Sevens appear on the reels for good.', max: 10, base: 2500000000, growth: 2.1,
+      fmt: l => l ? 'Gold odds ' + (l * 10) + '%' : 'None' }
   ];
   SE.UPG = {}; SE.UPGRADES.forEach(u => SE.UPG[u.id] = u);
   SE.upgradeCost = (u, lvl) => u.costs ? u.costs[lvl] : Math.round(u.base * Math.pow(u.growth, lvl));
@@ -55,6 +87,12 @@
   SE.multValue = l => 1 + l * 0.08;
   SE.freeSpinCount = l => 4 + l;
   SE.autoDelay = l => Math.max(0.15, 1.1 - (l - 1) * 0.24);
+
+  // ---------------------------------------------------------------- player level (XP)
+  SE.MAX_LEVEL = 100000;
+  SE.xpFor = L => 2 * Math.pow(Math.max(0, L - 1), 1.4);           // total XP needed to reach level L
+  SE.levelFromXp = xp => Math.min(SE.MAX_LEVEL, 1 + Math.floor(Math.pow(Math.max(0, xp) / 2, 1 / 1.4) + 1e-9));
+  SE.levelBonus = L => 1 + Math.log10(Math.max(1, L)) * 0.05;       // +25% payouts at level 100,000
 
   // ---------------------------------------------------------------- machines
   SE.MACHINES = [
@@ -119,6 +157,7 @@
     A('upg1', 'Unlock Your First Upgrade', 'Buy any upgrade.', 'wrench', 100, s => totalUpg(s) >= 1),
     A('upg25', 'Tinkerer', 'Own 25 upgrade levels.', 'wrench', 15000, s => totalUpg(s) >= 25),
     A('upg75', 'Fully Loaded', 'Own 75 upgrade levels.', 'star', 2000000, s => totalUpg(s) >= 75),
+    A('upg200', 'Upgrade Addict', 'Own 200 upgrade levels.', 'gear', 1e10, s => totalUpg(s) >= 200),
     A('repair', 'Repair Your Machine', 'Buy a Machine Quality upgrade.', 'wrench', 300, s => s.upg.quality >= 1),
     A('pristine', 'Good As New', 'Max out Machine Quality.', 'gem', 500000, s => s.upg.quality >= SE.UPG.quality.max),
     A('reel4', 'Four of a Kind', 'Add a fourth reel.', 'reel', 20000, s => s.upg.extra >= 1),
@@ -136,6 +175,13 @@
     A('bonus1', 'Free Lunch', 'Trigger a bonus round.', 'ticket', 2000, s => s.stats.bonusRounds >= 1),
     A('event5', 'Lucky Streak', 'Experience 5 random events.', 'clover', 5000, s => s.stats.events >= 5),
     A('gold', 'Midas Touch', 'Line up Golden Sevens.', 'gold7', 50000, s => s.stats.golden >= 1),
+    A('lvl10', 'Getting the Hang of It', 'Reach level 10.', 'xp', 400, s => s.level >= 10),
+    A('lvl100', 'Seasoned Spinner', 'Reach level 100.', 'xp', 20000, s => s.level >= 100),
+    A('lvl1k', 'Veteran', 'Reach level 1,000.', 'xp', 2000000, s => s.level >= 1000),
+    A('lvl10k', 'Legend', 'Reach level 10,000.', 'xp', 500000000, s => s.level >= 10000),
+    A('lvl100k', 'Maxed Out', 'Reach level 100,000.', 'crown', 1e11, s => s.level >= 100000),
+    A('newupg', 'New Toys', 'Buy an upgrade from a new location.', 'gift', 25000, s => SE.UPGRADES.some(u => u.loc && s.upg[u.id] > 0)),
+    A('allupg', 'Every Gadget', 'Own at least one level of every upgrade.', 'gear', 5e9, s => SE.UPGRADES.every(u => s.upg[u.id] > 0)),
     A('broke', 'Rock Bottom', 'Go broke and scrounge for change.', 'can', 100, s => s.stats.scrounges >= 1)
   ];
   function totalUpg(s) { let t = 0; for (const k in s.upg) t += s.upg[k]; return t; }
@@ -157,6 +203,7 @@
     while (Math.abs(v) >= 1000 && i < SUF.length - 1) { v /= 1000; i++; }
     return '$' + (v >= 100 ? v.toFixed(1) : v.toFixed(2)) + SUF[i];
   };
+  SE.fmtInt = n => Math.floor(n).toLocaleString('en-US');
   SE.fmtShort = function (n) {
     n = Math.floor(n);
     if (Math.abs(n) < 1000) return '$' + n;

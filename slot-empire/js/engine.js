@@ -19,6 +19,7 @@
       machines: ['rust'], machine: 'rust',
       loc: 0, unlockedLoc: 0, seenLoc: 0,
       bet: 5,
+      xp: 0, level: 1, streak: 0,
       sinceJackpot: 0,
       freeSpins: 0,
       ach: {},
@@ -44,12 +45,19 @@
     if (!SE.MACH[s.machine]) s.machine = 'rust';
     s.machines = s.machines.filter(id => SE.MACH[id]);
     if (!s.machines.includes('rust')) s.machines.unshift('rust');
+    // saves from before the XP system: start them off with XP from their spins
+    if (!s.xp && s.stats.spins > 0) s.xp = s.stats.spins * 3;
+    s.level = SE.levelFromXp(s.xp);
     return s;
   };
 
   SE.netWorth = s => s.money + s.invested;
   SE.machine = s => SE.MACH[s.machine];
   SE.reelCount = s => 3 + s.upg.extra;
+  SE.maxBet = s => Math.round(SE.machine(s).maxBet * (1 + s.upg.highroller * 0.5));
+  SE.upgUnlocked = (s, u) => !u.loc || s.unlockedLoc >= u.loc;
+  SE.spinDur = s => SE.spinTime(s.upg.speed) * (1 - s.upg.warp * 0.08);
+  SE.autoDur = s => SE.autoDelay(s.upg.auto) * (1 - s.upg.warp * 0.08);
 
   SE.betSteps = function (max) {
     const out = []; const m = [1, 2, 5];
@@ -68,12 +76,14 @@
       const sym = SE.SYMBOLS[id];
       let w = sym.weight;
       if (sym.junk && br >= sym.junk) continue;
-      if (sym.tier && br < sym.tier) continue;
+      const boosted = (id === 'wild' && s.upg.wildfire) || (id === 'diamond' && s.upg.mine);
+      if (sym.tier && br < sym.tier && !boosted) continue;
       if (br >= 5 && (id === 'bar' || id === 'seven' || id === 'diamond' || id === 'wild')) w *= 1.25;
-      if (id === 'diamond') w *= 1 + s.perks.cut * 0.3;
+      if (id === 'diamond') w *= (1 + s.perks.cut * 0.3) * (1 + s.upg.mine * 0.3);
+      if (id === 'wild') w *= 1 + s.upg.wildfire * 0.35;
       if (id === 'crown') { w = s.upg.jackpot ? 2.2 + (s.upg.jackpot - 1) * 0.9 : 0; if (mods.crown) w = Math.max(6, w * 2.5); }
       if (id === 'bonus') w = s.upg.bonus ? (2.6 + s.upg.bonus * 0.2) * (3 / SE.reelCount(s)) : 0;
-      if (id === 'gold7') w = mods.golden ? 4 : 0;
+      if (id === 'gold7') w = mods.golden ? 4 : s.upg.midas * 0.12;
       if (w > 0) t.push([id, w]);
     }
     let total = 0; for (const e of t) total += e[1];
@@ -81,7 +91,7 @@
   };
 
   SE.nudgeChance = function (s, mods) {
-    return Math.min(0.5, 0.03 + s.upg.luck * 0.0055 + s.perks.gravity * 0.02 + ((mods && mods.luck) || 0));
+    return Math.min(0.6, 0.03 + s.upg.luck * 0.0055 + s.upg.dice * 0.008 + s.perks.gravity * 0.02 + ((mods && mods.luck) || 0));
   };
 
   function pick(table, rnd) {
@@ -175,13 +185,14 @@
   SE.payoutFactor = function (s, mods) {
     const m = SE.machine(s);
     const loc = SE.LOCATIONS[s.loc];
-    return SE.multValue(s.upg.mult) * m.pay * loc.bonus * (1 + s.upg.quality * 0.03) * ((mods && mods.payout) || 1);
+    return SE.multValue(s.upg.mult) * m.pay * loc.bonus * (1 + s.upg.quality * 0.03) * (1 + s.upg.cosmic * 0.15) *
+      SE.levelBonus(s.level || 1) * ((mods && mods.payout) || 1);
   };
 
   SE.jackpotValue = function (s, bet) {
-    return bet * (100 + Math.min(2000, s.sinceJackpot) * 0.05) * (1 + s.perks.throne * 0.5) * SE.payoutFactor(s, null);
+    return bet * (100 + Math.min(2000, s.sinceJackpot) * 0.05) * (1 + s.perks.throne * 0.5) * (1 + s.upg.mega * 0.25) * SE.payoutFactor(s, null);
   };
-  SE.bonusRoundMult = s => 2 + s.upg.coin * 0.1;
+  SE.bonusRoundMult = s => 2 + s.upg.coin * 0.1 + s.upg.frenzy * 0.5;
 
   // Resolve a full spin against the state. Mutates the state (money, stats). Returns an outcome for the presentation layer.
   SE.spin = function (s, mods, rnd) {
@@ -189,7 +200,7 @@
     mods = mods || {};
     const m = SE.machine(s);
     const free = s.freeSpins > 0;
-    const bet = Math.min(s.bet, m.maxBet);
+    const bet = Math.min(s.bet, SE.maxBet(s));
     if (!free) {
       if (s.money < bet) return null;
       s.money -= bet;
@@ -202,6 +213,10 @@
     let surge = false;
     if (win > 0 && s.perks.surge && rnd() < s.perks.surge * 0.05) { win *= 2; surge = true; }
     if (free) win *= SE.bonusRoundMult(s);
+    // Hot Streak: consecutive wins stack a bonus
+    if (win > 0 && s.upg.streak) win *= 1 + Math.min(5, s.streak) * s.upg.streak * 0.04;
+    let touch = false;
+    if (win > 0 && s.upg.touch && rnd() < s.upg.touch * 0.02) { win *= 2; touch = true; }
     let jackpot = 0;
     if (ev.jackpot) { jackpot = SE.jackpotValue(s, bet); win += jackpot; s.sinceJackpot = 0; s.stats.jackpots++; }
     else s.sinceJackpot++;
@@ -209,12 +224,19 @@
     if (s.perks.tribute) tribute = bet * s.perks.tribute * 0.04;
     let kicked = false;
     if (win <= 0 && !free && s.perks.kick && rnd() < s.perks.kick * 0.06) { kicked = true; s.money += bet; s.stats.totalBet -= bet; }
+    let cashback = 0;
+    if (win <= 0 && !free && !kicked && !ev.bonus && s.upg.cashback) cashback = Math.floor(bet * s.upg.cashback * 0.02);
     let freeAwarded = 0;
     if (ev.bonus) { freeAwarded = SE.freeSpinCount(s.upg.bonus); s.freeSpins += freeAwarded; s.stats.bonusRounds++; }
     if (ev.golden) s.stats.golden++;
 
     win = Math.floor(win); tribute = Math.floor(tribute);
-    s.money += win + tribute;
+    s.money += win + tribute + cashback;
+    s.streak = win > 0 ? s.streak + 1 : 0;
+    // XP: bigger bets and bigger wins level you faster
+    const xp = (Math.sqrt(bet) + Math.sqrt(win) * 0.5 + 1) * (1 + s.upg.xp * 0.3);
+    s.xp += xp;
+    s.level = SE.levelFromXp(s.xp);
     s.stats.spins++;
     if (win > 0) { s.stats.wins++; s.stats.totalWon += win; }
     if (win > s.stats.bestWin) s.stats.bestWin = win;
@@ -224,13 +246,13 @@
     const ratio = win / bet;
     const tier = jackpot ? 'jackpot' : ratio >= 60 ? 'mega' : ratio >= 15 ? 'big' : ratio > 0 ? 'small' : 'none';
     if (tier === 'big' || tier === 'mega') s.stats.bigWins++;
-    return { grid, line: grid.line, ev, bet, win, free, surge, jackpot, tribute, kicked, freeAwarded, tier, ratio };
+    return { grid, line: grid.line, ev, bet, win, free, surge, jackpot, tribute, kicked, freeAwarded, tier, ratio, touch, cashback, xp };
   };
 
   // ------------------------------------------------------------ purchases
   SE.buyUpgrade = function (s, id) {
     const u = SE.UPG[id]; const lvl = s.upg[id];
-    if (lvl >= u.max) return false;
+    if (lvl >= u.max || !SE.upgUnlocked(s, u)) return false;
     const c = SE.upgradeCost(u, lvl);
     if (s.money < c) return false;
     s.money -= c; s.invested += c; s.upg[id]++;

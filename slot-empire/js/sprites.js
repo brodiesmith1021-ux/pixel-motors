@@ -6,7 +6,7 @@
   const OUT = '#1b0f1e';
 
   const MINI = { B: ['110', '101', '110', '101', '110'], A: ['010', '101', '111', '101', '101'], R: ['110', '101', '110', '101', '101'],
-    $: ['011', '110', '010', '011', '110'], W: ['101', '101', '101', '111', '101'], X: ['101', '101', '010', '101', '101'] };
+    $: ['011', '110', '010', '011', '110'], W: ['101', '101', '101', '111', '101'], X: ['101', '101', '010', '101', '101'], P: ['110', '101', '110', '100', '100'] };
   function mini(x, s, X, Y, c) {
     x.fillStyle = c;
     for (const ch of s) { const g = MINI[ch]; for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) if (g[j][i] === '1') x.fillRect(X + i, Y + j, 1, 1); X += 4; }
@@ -181,6 +181,52 @@
   D.gift = x => {
     P.rect(x, 1, 5, 12, 9, '#7a1a9a'); P.rect(x, 0, 3, 14, 3, '#b03ad0'); P.rect(x, 6, 3, 2, 11, '#ffd23a');
     P.line(x, 7, 3, 3, 0, '#ffd23a'); P.line(x, 7, 3, 11, 0, '#ffd23a'); P.rect(x, 0, 3, 14, 1, '#e08af5');
+  };
+
+  // ---- upgrade icons added with the location upgrade tiers
+  D.dice = x => {
+    P.rrect(x, 0, 2, 10, 10, '#d8d0e8'); P.rect(x, 1, 3, 8, 8, '#ffffff'); P.rect(x, 1, 10, 8, 1, '#b8aed0');
+    P.rrect(x, 6, 5, 8, 8, '#a8182e'); P.rect(x, 7, 6, 6, 6, '#e3243b'); P.rect(x, 7, 6, 6, 1, '#ff7d92');
+    P.dot(x, 3, 5, '#1b0f1e'); P.dot(x, 5, 7, '#1b0f1e');
+    P.dot(x, 8, 7, '#ffffff'); P.dot(x, 10, 9, '#ffffff'); P.dot(x, 12, 11, '#ffffff'); P.dot(x, 12, 7, '#ffffff'); P.dot(x, 8, 11, '#ffffff');
+  };
+  D.flame = x => {
+    poly(x, [[7, 0], [12, 6], [12, 10], [10, 13], [4, 13], [2, 10], [2, 6], [4, 3], [5, 6]], '#e3402a', 14, 14);
+    poly(x, [[7, 4], [10, 8], [10, 11], [8, 13], [5, 13], [4, 11], [4, 8], [6, 7]], '#ff9a2a', 14, 14);
+    poly(x, [[7, 8], [9, 11], [8, 13], [6, 13], [5, 11]], '#ffe680', 14, 14);
+  };
+  D.magnet = x => {
+    P.rect(x, 1, 2, 4, 7, '#e3243b'); P.rect(x, 9, 2, 4, 7, '#e3243b');
+    rows(x, 9, 13, y => { const w = [6, 6, 5, 4, 2][y - 9]; return [7 - w, 6 + w]; }, '#e3243b');
+    P.rect(x, 2, 3, 1, 7, '#ff9aa8'); P.rect(x, 3, 11, 8, 1, '#a8182e');
+    P.rect(x, 1, 0, 4, 2, '#d8dce8'); P.rect(x, 9, 0, 4, 2, '#d8dce8');
+  };
+  D.bank = x => {
+    poly(x, [[7, 0], [14, 4], [0, 4]], '#ffc533', 14, 14); P.rect(x, 0, 4, 14, 1, '#c27f0c');
+    for (const c of [1, 6, 11]) { P.rect(x, c, 5, 2, 6, '#efe6d0'); P.rect(x, c + 1, 5, 1, 6, '#b8ae98'); }
+    P.rect(x, 0, 11, 14, 3, '#c27f0c'); P.rect(x, 0, 11, 14, 1, '#ffc533'); P.dot(x, 7, 2, '#7a4a10');
+  };
+  D.hourglass = x => {
+    P.rect(x, 1, 0, 12, 2, '#a86a2a'); P.rect(x, 1, 12, 12, 2, '#a86a2a');
+    poly(x, [[2, 2], [12, 2], [8, 7], [12, 12], [2, 12], [6, 7]], '#b8e4ff', 14, 14);
+    poly(x, [[4, 3], [10, 3], [7, 6]], '#ffd23a', 14, 14); poly(x, [[7, 8], [11, 12], [3, 12]], '#ffd23a', 14, 14);
+    P.rect(x, 7, 6, 1, 4, '#ffd23a');
+  };
+  D.xp = x => {
+    P.rrect(x, 0, 2, 14, 10, '#3a2a7a'); P.rect(x, 1, 3, 12, 8, '#6a4ad0'); P.rect(x, 1, 3, 12, 1, '#9a80ff');
+    mini(x, 'XP', 3, 5, '#ffe680');
+  };
+  D.planet = x => {
+    P.circle(x, 7, 7, 5, '#5a2aa0'); P.circle(x, 6, 6, 4, '#8a4ae0'); P.dot(x, 5, 4, '#d0b0ff'); P.rect(x, 7, 8, 3, 1, '#5a2aa0');
+    P.line(x, 0, 10, 13, 4, '#ffd23a'); P.line(x, 0, 11, 13, 5, '#c27f0c');
+  };
+  D.refund = x => {
+    P.circle(x, 6, 8, 5, '#9a5d00'); P.circle(x, 6, 8, 4, '#ffc533'); P.circle(x, 5, 7, 2, '#ffe680'); mini(x, '$', 5, 6, '#9a5d00');
+    P.rect(x, 9, 1, 5, 2, '#5fd35a'); P.line(x, 9, 2, 11, 0, '#5fd35a'); P.line(x, 9, 2, 11, 4, '#5fd35a');
+  };
+  D.handcoin = x => {
+    P.circle(x, 7, 4, 3, '#9a5d00'); P.circle(x, 7, 4, 2, '#ffc533'); P.dot(x, 6, 3, '#fff6c2');
+    P.rect(x, 1, 9, 9, 4, '#e8b088'); P.rect(x, 9, 8, 4, 3, '#e8b088'); P.rect(x, 1, 9, 9, 1, '#ffd0b0'); P.rect(x, 0, 9, 2, 5, '#3a5ad0');
   };
 
   S.cache = {};

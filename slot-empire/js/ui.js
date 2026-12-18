@@ -64,11 +64,14 @@
       $('hudNextLbl').textContent = 'Net Worth'; $('hudNextVal').textContent = SE.fmtShort(SE.netWorth(s));
       $('hudNextBar').style.width = '100%';
     }
-    const r = SE.rankIndex(s);
-    $('hudLevel').textContent = 'Level ' + (r + 1);
+    const r = SE.rankIndex(s), lv = s.level || 1;
+    $('hudLevel').textContent = 'Level ' + SE.fmtInt(lv);
     $('hudRank').textContent = SE.RANKS[r][1];
+    const x0 = SE.xpFor(lv), x1 = SE.xpFor(lv + 1);
+    $('hudXp').style.width = (lv >= SE.MAX_LEVEL ? 100 : Math.max(0, Math.min(1, (s.xp - x0) / (x1 - x0))) * 100).toFixed(1) + '%';
+    $('hudRankBox').title = lv >= SE.MAX_LEVEL ? 'Max level!' : SE.fmtInt(s.xp - x0) + ' / ' + SE.fmtInt(x1 - x0) + ' XP to level ' + SE.fmtInt(lv + 1);
     $('stLuck').textContent = (1 + s.upg.luck * 0.1).toFixed(2) + 'x';
-    $('stSpeed').textContent = SE.spinTime(s.upg.speed).toFixed(2) + 's';
+    $('stSpeed').textContent = SE.spinDur(s).toFixed(2) + 's';
     $('stMult').textContent = SE.payoutFactor(s, G.mods).toFixed(2) + 'x';
     $('stWorth').textContent = SE.fmtShort(SE.netWorth(s));
     $('stLoc').textContent = SE.LOCATIONS[s.loc].name;
@@ -99,13 +102,13 @@
   // ---------------------------------------------------------------- bet + auto
   UI.refreshBet = function () {
     const s = SE.state, m = SE.machine(s);
-    if (s.bet > m.maxBet) s.bet = m.maxBet;
+    if (s.bet > SE.maxBet(s)) s.bet = SE.maxBet(s);
     if (s.bet < 1) s.bet = 1;
     $('betVal').textContent = SE.fmtShort(s.bet);
     $('betMax').textContent = 'MAX';
   };
   UI.changeBet = function (d) {
-    const s = SE.state, steps = SE.betSteps(SE.machine(s).maxBet);
+    const s = SE.state, steps = SE.betSteps(SE.maxBet(s));
     if (SE.G.phase !== 'idle' && SE.G.phase !== 'result') return;
     let i = steps.indexOf(s.bet); if (i < 0) i = steps.findIndex(v => v >= s.bet);
     if (d === 99) { i = steps.length - 1; while (i > 0 && steps[i] > Math.max(s.money, 1)) i--; }
@@ -137,6 +140,14 @@
     if (isSheet()) { $('side').classList.add('open'); mobileOpen = true; }
     $('tabBody').scrollTop = 0;
   };
+  function cloudText() {
+    const st = SE.CLOUD ? SE.CLOUD.status : 'local';
+    return st === 'synced' ? '&#9729; Cloud save on: your progress follows your Claude account to any device.'
+      : st === 'connecting' ? 'Connecting cloud save&hellip;'
+      : st === 'offline' ? 'Cloud save offline. Saving in this browser and retrying.'
+      : 'Progress saves automatically in this browser.';
+  }
+  UI.cloudStatus = function () { const e = document.getElementById('cloudStat'); if (e) e.innerHTML = cloudText(); };
   UI.closeSide = function () { $('side').classList.remove('open'); mobileOpen = false; };
 
   UI.renderTab = function () {
@@ -159,7 +170,20 @@
     h += '<div class="upg perk">' + SE.SPR.img('star') + '<div><div class="nm">' + p.name + '<small class="blk">' + m.name + ' exclusive mod</small></div><div class="ds">' + p.desc + '</div><div class="vl">' +
       (pl ? p.fmt(pl) : 'Not installed') + (pl < p.max ? ' &rarr; ' + p.fmt(pl + 1) : '') + '</div>' + pips(pl, p.max) + '</div>' +
       (pl >= p.max ? '<button class="gbtn maxed" disabled>MAX</button>' : '<button class="gbtn" data-buy="perk" data-id="' + m.id + '" data-cost="' + SE.perkCost(p, pl) + '">' + SE.SPR.img('coin') + SE.fmtShort(SE.perkCost(p, pl)) + '</button>') + '</div>';
+    let group = -1;
     for (const u of SE.UPGRADES) {
+      const g = u.loc || 0;
+      if (g !== group) {
+        group = g;
+        const locked = s.unlockedLoc < g, loc = SE.LOCATIONS[g];
+        h += '<div class="upg-head' + (locked ? ' locked' : '') + '">' + SE.SPR.img(locked ? 'lock' : 'door') + '<div><b>' + (g ? loc.name.toUpperCase() + ' UPGRADES' : 'STREET UPGRADES') + '</b>' +
+          (locked ? '<small>Unlocks at ' + loc.name + ' &middot; ' + SE.fmtShort(loc.need) + ' net worth</small>' : g ? '<small>Unlocked by reaching ' + loc.name + '</small>' : '') + '</div></div>';
+      }
+      if (!SE.upgUnlocked(s, u)) {
+        h += '<div class="upg locked">' + SE.SPR.img(u.icon) + '<div><div class="nm">' + u.name + '<small class="lv">Max Lv ' + u.max + '</small></div><div class="ds">' + u.desc + '</div></div>' +
+          '<button class="gbtn maxed" disabled>' + SE.SPR.img('lock') + 'LOCKED</button></div>';
+        continue;
+      }
       const l = s.upg[u.id], max = l >= u.max;
       const cost = max ? 0 : SE.upgradeCost(u, l);
       h += '<div class="upg">' + SE.SPR.img(u.icon) + '<div><div class="nm">' + u.name + '<small class="lv">Lv ' + l + '/' + u.max + '</small></div><div class="ds">' + u.desc + '</div><div class="vl">' +
@@ -230,7 +254,7 @@
     const s = SE.state;
     let anyUpg = false;
     document.querySelectorAll('#tabBody [data-cost]').forEach(b => { const c = +b.dataset.cost; b.disabled = s.money < c; });
-    for (const u of SE.UPGRADES) if (s.upg[u.id] < u.max && s.money >= SE.upgradeCost(u, s.upg[u.id])) { anyUpg = true; break; }
+    for (const u of SE.UPGRADES) if (SE.upgUnlocked(s, u) && s.upg[u.id] < u.max && s.money >= SE.upgradeCost(u, s.upg[u.id])) { anyUpg = true; break; }
     $('dotUpg').classList.toggle('hidden', !anyUpg);
   }
   function onTabClick(e) {
@@ -303,7 +327,7 @@
       openModal('<h2>SETTINGS</h2>' + sl('master', 'Master Volume') + sl('music', 'Music') + sl('sfx', 'Sound Effects') + tg('muted', 'Mute All') +
         tg('shake', 'Screen Shake') + tg('flash', 'Flashing Effects') + tg('rain', 'Rain') +
         '<div class="mbtns"><button class="gbtn red" id="btnReset">RESET SAVE</button><button class="gbtn" data-close>DONE</button></div>' +
-        '<p style="font-size:13px;color:#8a80b0;margin-top:14px">Progress saves automatically in this browser.<br>Keys: SPACE spin &middot; A auto &middot; +/- bet &middot; U upgrades</p>');
+        '<p style="font-size:13px;color:#8a80b0;margin-top:14px"><span id="cloudStat">' + cloudText() + '</span><br>Keys: SPACE spin &middot; A auto &middot; +/- bet &middot; U upgrades</p>');
       $('modalBox').querySelectorAll('[data-set]').forEach(r => r.oninput = () => { st[r.dataset.set] = r.value / 100; A.init(); A.applySettings(); SE.save(); });
       $('modalBox').querySelectorAll('[data-tog]').forEach(b => b.onclick = () => { const k = b.dataset.tog; st[k] = !st[k]; b.classList.toggle('on', st[k]); A.init(); A.applySettings(); A.sfx('click'); SE.save(); });
       $('btnReset').onclick = () => { click(); UI.modal('reset'); };
@@ -337,7 +361,8 @@
       };
     } else if (name === 'unlock') {
       const loc = SE.LOCATIONS[arg];
-      openModal('<h2>NEW LOCATION!</h2><img class="unlock-img" src="' + SE.SCENES.thumb(loc.id) + '" alt=""><p><b style="font-size:26px;color:#fff">' + loc.name + '</b><br>' + loc.sub + '<br><span style="color:#7aff7a">Payouts x' + loc.bonus + ' here</span></p>' +
+      openModal('<h2>NEW LOCATION!</h2><img class="unlock-img" src="' + SE.SCENES.thumb(loc.id) + '" alt=""><p><b style="font-size:26px;color:#fff">' + loc.name + '</b><br>' + loc.sub + '<br><span style="color:#7aff7a">Payouts x' + loc.bonus + ' here</span>' +
+        (SE.UPGRADES.some(u => u.loc === arg) ? '<br><span style="color:#ffe08a">New upgrades: ' + SE.UPGRADES.filter(u => u.loc === arg).map(u => u.name).join(', ') + '</span>' : '') + '</p>' +
         '<div class="mbtns"><button class="gbtn purple" data-close>LATER</button><button class="gbtn" id="btnGo">TRAVEL NOW</button></div>');
       $('btnGo').onclick = () => { UI.closeModal(); SE.travel(arg); };
     } else if (name === 'intro') {
