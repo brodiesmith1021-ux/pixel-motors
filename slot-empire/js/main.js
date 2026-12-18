@@ -16,7 +16,7 @@
   };
   SE.resetSave = function () {
     const settings = SE.state.settings;
-    localStorage.removeItem(SE.SAVE_KEY);
+    try { localStorage.removeItem(SE.SAVE_KEY); } catch (e) { /* storage blocked */ }
     SE.state = SE.newState(); SE.state.settings = settings;
     G.reels = null; G.auto = false; G.event = null; G.mods = {}; G.pendingWin = 0; G.shownMoney = SE.state.money;
     SE.CHAR.state.bubble = null;
