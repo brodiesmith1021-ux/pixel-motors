@@ -14,3 +14,6 @@ Open `index.html` in a browser (sound works best when served, e.g. `npx serve .`
 
 ## Install as an app
 On the GitHub Pages site the game can be installed (Settings > INSTALL APP, or the browser's install button) and works offline.
+
+## Also in this repo
+**[SLOT EMPIRE](slot-empire/)** is a pixel-art slot machine simulator played with fictional coins only. Open `slot-empire/index.html`. See [slot-empire/README.md](slot-empire/README.md).

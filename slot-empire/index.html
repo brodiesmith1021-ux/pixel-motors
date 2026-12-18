@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0920">
+<meta name="description" content="SLOT EMPIRE - a pixel-art slot machine simulator. Spin, upgrade, get rich. Fictional coins only.">
+<title>SLOT EMPIRE</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="stage" aria-label="Slot machine scene"></canvas>
+
+  <!-- ============ MAIN MENU ============ -->
+  <section id="menu" class="screen">
+    <div class="menu-col">
+      <h1 class="logo" aria-label="Slot Empire">
+        <img class="logo-card c1" alt="" data-spr="cardSpade">
+        <img class="logo-card c2" alt="" data-spr="cardHeart">
+        <img class="logo-crown" alt="" data-spr="crown">
+        <span class="logo-slot">SLOT</span>
+        <span class="logo-empire">EMPIRE</span>
+      </h1>
+      <p class="tagline"><i></i>SPIN. UPGRADE. GET RICH.<i></i></p>
+      <button class="btn-play" id="btnPlay"><span class="tri"></span><span id="playLabel">PLAY</span></button>
+      <div class="menu-list">
+        <button class="mbtn" data-open="settings"><img data-spr="gear" alt="">SETTINGS</button>
+        <button class="mbtn" data-open="achievements"><img data-spr="chart" alt="">ACHIEVEMENTS</button>
+        <button class="mbtn" data-open="leaderboards"><img data-spr="trophy" alt="">LEADERBOARDS</button>
+        <button class="mbtn" data-open="quit"><img data-spr="door" alt="">QUIT</button>
+      </div>
+      <p class="fineprint">Fictional coins only. No real money.</p>
+    </div>
+    <div class="wallet panel"><img data-spr="coin" alt=""><span id="menuMoney">$0</span></div>
+  </section>
+
+  <!-- ============ GAMEPLAY ============ -->
+  <section id="game" class="screen hidden">
+    <header id="hud">
+      <div class="panel hud-money" title="Balance"><img data-spr="coin" alt=""><span id="hudMoney">$0</span></div>
+      <div class="panel hud-progress">
+        <div class="hp-label"><span id="hudNextLbl">Next Area</span><b id="hudNextVal"></b></div>
+        <div class="bar"><i id="hudNextBar"></i></div>
+      </div>
+      <div class="panel hud-rank"><img data-spr="crown" alt=""><div><b id="hudLevel">Level 1</b><small id="hudRank">Flat Broke</small></div></div>
+      <button class="panel iconbtn" id="btnSettings" aria-label="Settings"><img data-spr="gear" alt=""></button>
+    </header>
+
+    <aside id="stats" class="panel">
+      <div class="stat"><span>Current Luck</span><b><img data-spr="clover" alt=""><em id="stLuck">1.00x</em></b></div>
+      <div class="stat"><span>Spin Time</span><b><img data-spr="clock" alt=""><em id="stSpeed">1.7s</em></b></div>
+      <div class="stat"><span>Multiplier</span><b><img data-spr="star" alt=""><em id="stMult">1.00x</em></b></div>
+      <div class="stat"><span>Net Worth</span><b><img data-spr="chart" alt=""><em id="stWorth">$0</em></b></div>
+      <div class="stat small"><span id="stLoc">The Alley</span><b><em id="stLocBonus">x1.0 payouts</em></b></div>
+    </aside>
+
+    <aside id="side" class="panel">
+      <nav class="tabs" role="tablist">
+        <button data-tab="upgrades" class="on"><img data-spr="wrench" alt=""><span>Upgrades</span></button>
+        <button data-tab="machines"><img data-spr="reel" alt=""><span>Machines</span></button>
+        <button data-tab="travel"><img data-spr="map" alt=""><span>Travel</span></button>
+        <button data-tab="awards"><img data-spr="trophy" alt=""><span>Awards</span></button>
+      </nav>
+      <button class="side-close" id="sideClose" aria-label="Close">X</button>
+      <div class="tab-body" id="tabBody"></div>
+    </aside>
+
+    <div id="eventBanner" class="hidden"></div>
+    <button id="giftBtn" class="hidden" aria-label="Open mystery reward"><img data-spr="gift" alt=""></button>
+    <div id="brokeBox" class="panel hidden">
+      <p>You're broke.</p>
+      <button class="gbtn" id="btnScrounge">Search for loose change</button>
+    </div>
+
+    <footer id="controls">
+      <div class="panel cbox lastwin"><span>Last Win</span><b id="lastWin">$0</b></div>
+      <div class="panel cbox betbox">
+        <button class="pbtn" id="betDown" aria-label="Lower bet">-</button>
+        <div class="betval"><span>Bet</span><b id="betVal">$5</b></div>
+        <button class="pbtn" id="betUp" aria-label="Raise bet">+</button>
+        <button class="pbtn max" id="betMax">MAX</button>
+      </div>
+      <button id="btnSpin" class="spinbtn"><span id="spinLabel">SPIN</span><small id="spinSub">SPACE</small></button>
+      <button id="btnAuto" class="autobtn" disabled><img data-spr="auto" alt=""><span>AUTO</span></button>
+      <div class="panel cbox balance"><span>Balance</span><b id="balVal">$0</b></div>
+    </footer>
+
+    <nav id="mobnav">
+      <button data-tab="upgrades"><img data-spr="wrench" alt=""><span>Upgrades</span><i class="dot hidden" id="dotUpg"></i></button>
+      <button data-tab="machines"><img data-spr="reel" alt=""><span>Machines</span></button>
+      <button data-tab="travel"><img data-spr="map" alt=""><span>Travel</span><i class="dot hidden" id="dotTravel"></i></button>
+      <button data-tab="awards"><img data-spr="trophy" alt=""><span>Awards</span></button>
+      <button data-open="menu"><img data-spr="door" alt=""><span>Menu</span></button>
+    </nav>
+
+    <div id="bigwin" class="hidden"><div class="bw-title" id="bwTitle">BIG WIN!</div><div class="bw-amt" id="bwAmt">$0</div></div>
+  </section>
+
+  <div id="toasts"></div>
+  <div id="modal" class="hidden" role="dialog" aria-modal="true"><div class="modal-box panel" id="modalBox"></div></div>
+  <div id="fade"></div>
+  <div id="loading"><div>LOADING...</div></div>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/pixel.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/props.js"></script>
+<script src="js/scenes.js"></script>
+<script src="js/machine.js"></script>
+<script src="js/character.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
