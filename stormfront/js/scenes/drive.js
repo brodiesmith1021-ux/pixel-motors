@@ -367,8 +367,6 @@ export const driveScene = {
     }
     for (const c of this.traffic) c.x += c.v * dt;
     this.traffic = this.traffic.filter(c => Math.abs(c.x - p.x) < span + 140);
-    // same-lane cars must not pass through the player: keep them in the far lane when close
-    for (const c of this.traffic) if (c.d < 3 && Math.abs(c.x - p.x) < 12) c.d = 5.4;
   },
   // Tornado damage paths crossing the highway leave debris and are surveyable.
   updateDebris(dt, rec, st) {

@@ -301,7 +301,7 @@ const GEN = {
     poly(x, [[S.cx - tw / 2, ty + M(1.2, k)], [S.cx, ty - M(1.6, k)], [S.cx + tw / 2, ty + M(1.2, k)]], '#a8aeb6');
     V(x, S.cx, ty - M(2.6, k), M(1, k), '#5a5e66'); R(ex, S.cx, ty - M(2.6, k), 1, 1, '#ff3a2a');
     H(x, S.cx - tw / 2 - 1, ty + th - M(1.5, k), tw + 2, '#6a7078');
-    if (o.name) { const nm = o.name.split(' ')[0].toUpperCase(); const sc = Math.max(1, Math.floor(tw / (text35w(nm) + 4))); const ww = text35w(nm, sc); text35(x, nm, S.cx - Math.floor(ww / 2), ty + Math.floor(th / 2) - Math.floor(5 * sc / 2), '#2a3450', sc); }
+    if (o.name) { let nm = o.name.split(' ')[0].toUpperCase(); if (text35w(nm) > tw + 2) nm = ''; const sc = Math.max(1, Math.floor(tw / (text35w(nm) + 4))); const ww = text35w(nm, sc); text35(x, nm, S.cx - Math.floor(ww / 2), ty + Math.floor(th / 2) - Math.floor(5 * sc / 2), '#2a3450', sc); }
     if (o.snow) ellipse(x, S.cx, ty, tw / 2.5, M(0.8, k), '#eef3fa');
     outline(S.c, 0.3, 0);
     return done(S);

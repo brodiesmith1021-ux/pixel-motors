@@ -106,8 +106,10 @@ export class WeatherEngine {
     const springness = Math.exp(-Math.pow((s - 0.37) / 0.12, 2)); // peaks mid May
     const lh = localHour(t, lon);
     const diurnal = Math.sin(2 * Math.PI * (lh - 9) / 24); // max 15:00
-    const elev = lon < -104 && lon > -120 ? clamp((-104 - lon) / 4, 0, 1) * (lat > 31 ? 1 : 0.4) : 0;
-    let temp = 60 + annual * (14 + (lat - 25) * 0.75) - (lat - 33) * 1.3 - elev * 12 + diurnal * (9 + 4 * (1 - this.cloudiness(lat, lon)));
+    // high terrain west of 104W, but the low Sonoran/Mojave desert (S Arizona, SE California) is hot, not alpine
+    const elev = lon < -104 && lon > -120 ? clamp((-104 - lon) / 4, 0, 1) * smoothstep(32.5, 35.5, lat) : 0;
+    const desert = lon < -109 && lon > -118 ? smoothstep(36, 33.5, lat) : 0;
+    let temp = 64 + annual * (14 + (lat - 25) * 0.75) - (lat - 33) * 1.3 - elev * 12 + desert * 8 + diurnal * (9 + 4 * (1 - this.cloudiness(lat, lon)));
     // Gulf / Atlantic moisture source
     const gulf = Math.exp(-Math.pow((lat - 28) / (7 + 4 * Math.max(0, annual)), 2)) * smoothstep(-106, -98, lon) * (1 - smoothstep(-78, -72, lon) * 0.4);
     const atl = Math.exp(-Math.pow((lon + 76) / 4, 2)) * smoothstep(48, 30, lat) * 0.6;

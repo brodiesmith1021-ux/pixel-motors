@@ -178,13 +178,14 @@ small { font-size: 12px; }
 @keyframes flash { from { opacity: .9; } to { opacity: 0; } }
 
 /* ---------- full screen overlays ---------- */
-.screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: rgba(4,7,14,.72); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: fadein .2s; }
+.screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: rgba(4,7,14,.72); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: fadein .2s; z-index: 15; }
 @keyframes fadein { from { opacity: 0; } }
 .screen-head { display: flex; align-items: center; gap: 14px; padding: calc(12px + var(--safe-t)) calc(16px + var(--safe-r)) 10px calc(16px + var(--safe-l)); border-bottom: 1px solid var(--line); background: rgba(6,10,20,.9); flex: none; }
 .screen-head h2 { flex: 1; display: flex; align-items: center; gap: 10px; }
 .screen-head h2 svg { width: 26px; height: 26px; color: var(--blue-2); }
 .screen-body { flex: 1; min-height: 0; display: flex; gap: 14px; padding: 14px calc(16px + var(--safe-r)) calc(14px + var(--safe-b)) calc(16px + var(--safe-l)); }
 .col { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.col.scroll > * { flex-shrink: 0; }
 .grow { flex: 1; min-width: 0; }
 .list { display: flex; flex-direction: column; gap: 8px; }
 .item { display: flex; gap: 12px; padding: 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; transition: border-color .15s, background .15s; align-items: center; }
@@ -255,6 +256,9 @@ select { background: #121a2e; color: var(--text); border: 1px solid var(--line-2
 #touch .tbtn.down { background: rgba(47,124,246,.5); border-color: #8cc0ff; }
 #touch .tbtn svg { width: 34px; height: 34px; }
 #touch .pedal { border-radius: 14px; }
+/* make room for the pedals: gauges slide inward, action buttons stack above GAS */
+.touch-drive .speedo { left: calc(118px + var(--safe-l)); }
+.touch-drive .hud-actions { bottom: calc(138px + var(--safe-b)); }
 
 /* ---------- small screens ---------- */
 @media (max-height: 520px), (max-width: 760px) {

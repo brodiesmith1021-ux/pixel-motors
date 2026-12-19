@@ -81,7 +81,18 @@ Key scale rules:
   1280×720. There were no console errors.
 * Storm scenarios were checked at these distances: distant tornadic supercell, close
   tornado, under a hail core, and night with lightning. Photos were taken and scored.
-* Mobile viewport: see the latest entries below.
+* Second pass, 1280×720 desktop and 844×390 touch (landscape phone), with no console errors:
+  * Every overlay screen opened from a level-4 save: dealership, customise (all tabs),
+    office, research lab, archive (historic radar list), forecast desk and settings.
+  * Garage levels 2, 3 and 4, with several vehicles parked in the bays.
+  * Travel to all six regions: Texas, Gulf, Front Range, Great Lakes, Florida and back to the
+    Plains. Each one was driven and screenshotted.
+  * Touch driving: the GAS pedal moves the vehicle. The speedometer and action buttons no
+    longer sit under the pedals.
+* Simulated temperatures were spot-checked against typical early-April values for Phoenix,
+  Denver, Indianapolis, Oklahoma City, Minneapolis and Miami.
+* Not yet checked: real live-data endpoints. They are blocked in the build sandbox and are
+  fetched from the player's browser at runtime.
 
 ## Known issues / next steps
 
@@ -91,4 +102,16 @@ Key scale rules:
 
 ## Changelog
 
+* v0.9.1 — test-and-polish pass:
+  * Overlay screens now sit above the HUD, so the tutorial hint no longer shows through.
+  * Scrolling side panels no longer squash their sections (forecast desk).
+  * The garage prompt now sits above the player's head.
+  * Touch-specific garage hint.
+  * Touch layout for driving.
+  * Mountain backdrop uses smooth slope shading, with no vertical stripes.
+  * Water-tower town names are hidden when too long, not clipped.
+  * Traffic no longer jumps lanes.
+  * Saves drop vehicles unknown to the build.
+  * Temperature model: base corrected about 4°F warmer, and the low desert is no longer
+    treated as alpine. This stops April snowstorms in Arizona.
 * v0.9.0 — first complete playable build: all core systems in place.

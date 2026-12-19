@@ -53,6 +53,10 @@ export function loadGame() {
     // shallow-merge so saves from older builds gain new fields
     for (const k in base) if (g[k] === undefined) g[k] = base[k];
     for (const k of ['stats', 'contracts', 'archive', 'tutorial']) g[k] = { ...base[k], ...g[k] };
+    // drop records for vehicles that no longer exist in this build
+    g.vehicles = (g.vehicles || []).filter(v => v && VEHICLE[v.id]);
+    if (!g.vehicles.length) g.vehicles = [newVehicleRecord('scout')];
+    if (!g.vehicles.some(v => v.id === g.active)) g.active = g.vehicles[0].id;
     return g;
   } catch (e) { console.warn('save load failed', e); return null; }
 }

@@ -14,7 +14,7 @@ import { openRadar } from '../radar/radar.js';
 import { audio } from '../audio/audio.js';
 import { routePoint } from '../world/route.js';
 
-export const VERSION = 'v0.9.0';
+export const VERSION = 'v0.9.1';
 
 // A fixed, hand-tuned storm for the title scene (not part of any save).
 const DEMO = { id: 90001, seed: 4242, type: 'supercell', intensity: 0.96, stage: 'mature', radius: 18, dir: 60, tornado: { ef: 3, strength: 1, age: 4 } };

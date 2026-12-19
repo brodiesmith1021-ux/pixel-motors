@@ -37,6 +37,7 @@ export function touchControls(layout, extra = []) {
   root.innerHTML = '';
   virt.clear();
   input.touchMode = !!layout && isTouchDevice();
+  document.body.classList.toggle('touch-drive', input.touchMode && layout === 'drive');
   if (!input.touchMode) { root.classList.add('hidden'); return; }
   root.classList.remove('hidden');
   const btn = (action, html, style, cls = '', hold = true) => {

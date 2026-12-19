@@ -195,7 +195,7 @@ export const garageScene = {
     audio.clank();
     saveGame();
     this.offs = [bus.on('money', () => this.refreshDOM()), bus.on('levelup', () => this.refreshDOM())];
-    if (!game.tutorial.seen.garage) { game.tutorial.seen.garage = true; setTimeout(() => toast('Welcome to your garage. Walk with ← → (A/D) and press E to use stations. The contract board has your first job.', 'blue'), 500); }
+    if (!game.tutorial.seen.garage) { game.tutorial.seen.garage = true; setTimeout(() => toast(input.touchMode ? 'Welcome to your garage. Walk with the arrow buttons and tap USE at a station. The contract board has your first job.' : 'Welcome to your garage. Walk with ← → (A/D) and press E to use stations. The contract board has your first job.', 'blue'), 500); }
   },
   exit() { this.dom.remove(); touchControls(null); this.offs.forEach(f => f()); },
   buildDOM() {
@@ -206,7 +206,7 @@ export const garageScene = {
     menuBtn.onclick = () => this.pause();
     this.clockTxt = el('div');
     this.clock.append(this.clockTxt, menuBtn);
-    this.prompt = el('div', { class: 'prompt hidden' });
+    this.prompt = el('div', { class: 'prompt hidden', style: { bottom: 'calc(30% + var(--safe-b))' } });
     this.title = el('div', { class: 'banner info', style: { position: 'absolute', left: '50%', top: 'calc(70px + var(--safe-t))', transform: 'translateX(-50%)', pointerEvents: 'none' } });
     d.append(this.top, this.clock, this.title, this.prompt);
     document.getElementById('ui').append(d);

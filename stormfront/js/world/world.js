@@ -108,7 +108,7 @@ export class World {
     const layers = [{ d: 9000, col: mix(B.hills, hcol, 0.62), l: 0 }, { d: 2600, col: mix(B.far === 'mountains' ? '#4a5a48' : B.hills, hcol, 0.35), l: 1 }];
     for (const ly of layers) {
       const s = depthS(ly.d) * 20, gy = depthY(ly.d);
-      const lit = mix(ly.col, L.sun === '#000000' ? ly.col : '#ffffff', 0.08), dk = mix(ly.col, '#000000', 0.12);
+      const lit = mix(ly.col, L.sun === '#000000' ? ly.col : '#ffffff', 0.08);
       for (let x = 0; x < W; x += 2) {
         const X = cam.x + (x - cam.sx) / s;
         let h = prof(X, ly.l) * (ly.l === 0 && B.far === 'mountains' ? 1 : 1);
@@ -117,9 +117,16 @@ export class World {
         R(ctx, x, top, 2, gy - top + 1, ly.col);
         R(ctx, x, top, 2, 2, lit);
         if (B.far === 'mountains' && ly.l === 0) {
-          const snowLine = 80 - (this.season === 'winter' ? 40 : this.season === 'summer' ? 0 : 20);
-          if (h > snowLine) R(ctx, x, top, 2, Math.min(h - snowLine, (h - snowLine) * 0.6 + 3), mix('#f2f6fc', hcol, 0.35));
-          if ((x >> 1) % 3 === 0) R(ctx, x, top + 4, 1, h * 0.5, dk);
+          // shade each slope by which way it faces: sun from the left lights rising faces
+          const slope = prof(X + 10 / s, 0) - prof(X - 10 / s, 0);
+          const face = clamp(slope * 0.25, -1, 1);
+          R(ctx, x, top + 2, 2, gy - top - 1, face < 0 ? mix(ly.col, '#1a2030', 0.13 * -face) : mix(ly.col, '#ffffff', 0.05 * face));
+          const snowLine = 104 - (this.season === 'winter' ? 40 : this.season === 'summer' ? 0 : 18);
+          if (h > snowLine) {
+            // ragged snow edge: depth varies smoothly along the ridge, not per column
+            const depth = Math.min(h - snowLine, (h - snowLine) * 0.6 + 3) * (0.7 + 0.5 * fbm1(X / 140 + 7, 2));
+            R(ctx, x, top, 2, Math.max(2, depth), mix(mix('#f2f6fc', '#a8b4c8', clamp(-face, 0, 1)), hcol, 0.35));
+          }
         }
       }
     }
