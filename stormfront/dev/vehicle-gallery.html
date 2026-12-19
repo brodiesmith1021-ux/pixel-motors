@@ -1,0 +1,10 @@
+<!DOCTYPE html><html><body style="margin:0;background:#3a4660"><canvas id="c" width="640" height="420" style="width:1280px;height:840px;image-rendering:pixelated"></canvas>
+<script type="module">
+import { drawVehicle } from '../js/render/vehicles.js';
+import { VEHICLES } from '../js/data/vehicles.js';
+import { newVehicleRecord } from '../js/core/state.js';
+const c = document.getElementById('c'), x = c.getContext('2d'); x.imageSmoothingEnabled=false;
+x.fillStyle='#55627c'; x.fillRect(0,0,640,420);
+VEHICLES.forEach((v,i)=>{ const r=newVehicleRecord(v.id); if(i%3==1) r.roof='lightbar'; if(i%3==2) r.roof='mast'; const gx=10+(i%2)*320, gy=95+Math.floor(i/2)*100; x.fillStyle='#2a2d33'; x.fillRect(gx-10,gy,320,4); drawVehicle(x,r,gx,gy,{wheelAngle:i}); x.fillStyle='#fff'; x.font='10px sans-serif'; x.fillText(v.name,gx,gy+14); });
+window.done=true;
+</script></body></html>

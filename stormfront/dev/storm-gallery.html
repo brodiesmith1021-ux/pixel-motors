@@ -1,0 +1,14 @@
+<!DOCTYPE html><html><body style="margin:0;background:#58a">
+<canvas id="c" width="1320" height="620" style="image-rendering:pixelated"></canvas>
+<script type="module">
+import { stormSprite, cloudPalette, lighting, drawTornado } from '../js/world/sky.js';
+const c = document.getElementById('c'), x = c.getContext('2d');
+const L = lighting(16, 0.5, 0.3, 0.2); const pal = cloudPalette(L);
+x.fillStyle = L.top; x.fillRect(0,0,1320,620);
+const types = [['supercell',0.95,'mature'],['supercell',0.6,'developing'],['multicell',0.8,'mature'],['squall',0.85,'mature'],['thunderstorm',0.7,'mature'],['thunderstorm',0.4,'developing']];
+types.forEach(([t,i,st],k) => { const s = { id: 10+k, seed: 1234+k*77, type: t, intensity: i, stage: st, tornado: k===0?{ef:3,strength:1,age:3}:null };
+  const sp = stormSprite(s, pal, false); const X = (k%3)*440, Y = Math.floor(k/3)*310;
+  x.drawImage(sp.rain, X, Y); x.drawImage(sp.cv, X, Y);
+  if (s.tornado) drawTornado(x, X+sp.wallX, Y+sp.base+20, Y+sp.ground, 1.2, s.tornado, 1, pal);
+  x.fillStyle='#000'; x.fillRect(X, Y+sp.ground, 440, 1); });
+</script></body></html>

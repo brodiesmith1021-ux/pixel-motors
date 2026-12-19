@@ -1,0 +1,12 @@
+{
+  "name": "STORMFRONT",
+  "short_name": "STORMFRONT",
+  "description": "A side-view pixel-art storm chasing and meteorology simulator.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#070a14",
+  "theme_color": "#070a14",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
