@@ -13,8 +13,9 @@ import { openSettings, openArchive } from '../ui/screens.js';
 import { openRadar } from '../radar/radar.js';
 import { audio } from '../audio/audio.js';
 import { routePoint } from '../world/route.js';
+import { painted, MENU_ART, fitRect } from '../render/scene-art.js';
 
-export const VERSION = 'v0.9.4';
+export const VERSION = 'v0.9.5';
 
 // A fixed, hand-tuned storm for the title scene (not part of any save).
 const DEMO = { id: 90001, seed: 4242, type: 'supercell', intensity: 0.96, stage: 'mature', radius: 18, dir: 60, tornado: { ef: 3, strength: 1, age: 4 } };
@@ -41,7 +42,7 @@ export const menuScene = {
     this.build();
     touchControls(null);
   },
-  exit() { this.dom.remove(); },
+  exit() { this.dom.remove(); if (this.layout) removeEventListener('resize', this.layout); this.layout = null; },
   build() {
     const d = this.dom = el('div', { class: 'pass', style: { position: 'absolute', inset: 0 } });
     const menu = el('div', { class: 'menu' });
@@ -55,6 +56,23 @@ export const menuScene = {
     btn('archive', 'Weather Archive', '', () => this.archive());
     btn('settings', 'Settings', '', () => openSettings());
     menu.append(logo, items);
+    this.painted = painted();
+    if (this.painted) {
+      // the player's own lobby picture, with the real buttons laid over the painted ones
+      d.classList.add('painted-menu');
+      this.art = el('img', { class: 'scene-art', src: 'assets/scenes/menu.jpg', alt: '' });
+      this.flashEl = el('div', { class: 'scene-flash' });
+      d.append(this.art, this.flashEl);
+      this.items = items;
+      this.layout = () => {
+        const f = fitRect(MENU_ART.w, MENU_ART.h, innerWidth, innerHeight, 'cover'), B = MENU_ART.buttons;
+        Object.assign(this.art.style, { left: f.x + 'px', top: f.y + 'px', width: f.w + 'px', height: f.h + 'px' });
+        Object.assign(this.flashEl.style, { left: f.x + 'px', top: f.y + 'px', width: f.w + 'px', height: f.h + 'px' });
+        Object.assign(items.style, { position: 'fixed', left: (f.x + B.x * f.s) + 'px', top: (f.y + B.y * f.s) + 'px', width: (B.w * f.s) + 'px', gap: ((B.step - B.h + 3) * f.s) + 'px' });
+        items.style.setProperty('--bh', ((B.h - 3) * f.s) + 'px'); items.style.setProperty('--bf', Math.max(11, 8.6 * f.s) + 'px');
+      };
+      addEventListener('resize', this.layout); this.layout();
+    }
     d.append(menu,
       el('div', { class: 'version' }, `STORMFRONT ${VERSION}`),
       el('div', { class: 'menu-foot', html: 'Gameplay weather is simulated.<br>Live radar: IEM · NOAA/NWS · NASA GIBS' }));
@@ -88,6 +106,7 @@ export const menuScene = {
     this.nextBolt -= dt;
     if (this.nextBolt < 0) {
       this.nextBolt = 2.5 + Math.random() * 5;
+      if (this.painted) { this.flashEl.animate([{ opacity: 0.32 }, { opacity: 0.05 }, { opacity: 0.22 }, { opacity: 0 }], { duration: 520 }); audio.thunder(10 + Math.random() * 8, 1); }
       const o = (this.view.stormScr || [])[0];
       if (o && o.baseY) this.view.strike(rt.W * (0.72 + Math.random() * 0.22), o.scr.ground, o.baseY, 9 + Math.random() * 8, (Math.random() * 1e6) | 0, Math.random() < 0.7);
     }
@@ -132,6 +151,7 @@ export const menuScene = {
   },
   render(ctx) {
     const W = rt.W;
+    if (this.painted) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, 360); return; }
     DEMO.tornado.age = 4 + this.t * 0.05;
     // sunset behind the storm: golden light low in the west under the anvil
     const storm = { s: DEMO, along: 1.6, cross: 22, flip: false, torScr: { mode: 'sky', x: W * 0.6, km: 22 } };

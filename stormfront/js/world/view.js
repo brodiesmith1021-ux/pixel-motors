@@ -47,6 +47,18 @@ export class WorldView {
     const L = lighting(p.hour, p.annual, p.cover, p.gloom, p.fog, p.heat);
     this.L = L;
     const pal = cloudPalette(L);
+    const storms = (p.storms || []).map(o => ({ ...o, scr: this.stormScreen(o.along, o.cross, W, cam.sx) })).sort((a, b) => b.scr.dist - a.scr.dist);
+    this.stormScr = storms;
+    const roadTop = Math.round(depthY(ROAD.far)) + 1;
+    if (p.backdrop) {
+      // painted backdrop (player-supplied picture), tiled seamlessly and drifting with the drive
+      const tile = p.backdrop, sc = roadTop / tile.height, tw = tile.width * sc;
+      const off = -((((cam.x * 1.0) % tw) + tw) % tw);
+      ctx.save(); ctx.imageSmoothingEnabled = true;
+      for (let x = off; x < W; x += tw) ctx.drawImage(tile, Math.floor(x), 0, Math.ceil(tw) + 1, roadTop);
+      if (L.night > 0.05) { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = mix('#ffffff', '#40465e', L.night * 0.85); ctx.fillRect(0, 0, W, roadTop); }
+      ctx.restore();
+    } else {
     // ---------- sky
     drawSky(ctx, W, HZ, L, t, W * (0.15 + 0.7 * clamp((p.hour - 6) / 14, 0, 1)));
     // fair weather clouds
@@ -59,8 +71,6 @@ export class WorldView {
       }
     }
     // ---------- distant storms (far -> near)
-    const storms = (p.storms || []).map(o => ({ ...o, scr: this.stormScreen(o.along, o.cross, W, cam.sx) })).sort((a, b) => b.scr.dist - a.scr.dist);
-    this.stormScr = storms;
     for (const o of storms) {
       const s = o.s;
       if (!['supercell', 'thunderstorm', 'multicell', 'squall'].includes(s.type)) continue;
@@ -93,6 +103,7 @@ export class WorldView {
       ctx.globalAlpha = a * 0.6; ctx.fillStyle = pal.base; ctx.fillRect(0, 0, W, Math.round(hgt * 0.25));
       ctx.globalAlpha = 1;
     }
+    } // end drawn sky
     // sunset light breaking under the storm base, low on the horizon
     if (L.golden > 0.05 && p.cover > 0.2) {
       const a = L.golden * clamp(p.cover * 1.4, 0, 1) * 0.55;
@@ -104,10 +115,21 @@ export class WorldView {
     for (const o of storms) {
       const s = o.s;
       if (!s.tornado || !o.torScr || o.torScr.mode !== 'sky' || o.torDrawn) continue;
-      const km = o.torScr.km, sc = clamp(6 / (km + 1.5), 0.35, 2.2);
+      const km = o.torScr.km, sc = p.backdrop ? clamp(9 / (km + 2), 0.7, 2.4) : clamp(6 / (km + 1.5), 0.35, 2.2);
       const gy = HZ + 2 + 26 / (km + 2);
-      const topY = p.cover > 0.25 ? lerp(70, 150, p.cover) * 0.82 : gy - 120 * sc;
-      if (o.torScr.x > -80 && o.torScr.x < W + 80) drawTornado(ctx, o.torScr.x, topY, gy, sc, s.tornado, t, pal, this.flash);
+      let topY = p.cover > 0.25 ? lerp(70, 150, p.cover) * 0.82 : gy - 120 * sc;
+      if (p.backdrop) topY = 104; // hang from the painted cloud base
+      if (o.torScr.x > -80 && o.torScr.x < W + 80) {
+        drawTornado(ctx, o.torScr.x, topY, gy, sc, s.tornado, t, pal, this.flash);
+        if (p.backdrop) { // soft lowered cloud base so the funnel grows out of the painted deck
+          const x = o.torScr.x, rx = 46 * sc + 24, ry = 12 * sc + 8;
+          ctx.save(); ctx.translate(x, topY + 2); ctx.scale(1, ry / rx);
+          const g = ctx.createRadialGradient(0, 0, rx * 0.15, 0, 0, rx);
+          const c = mix('#3a3650', '#0c0c16', L.night);
+          g.addColorStop(0, rgba(c, 0.96)); g.addColorStop(0.55, rgba(c, 0.8)); g.addColorStop(1, rgba(c, 0));
+          ctx.fillStyle = g; ctx.fillRect(-rx, -rx, rx * 2, rx * 2); ctx.restore();
+        }
+      }
     }
     // lightning bolts behind the world
     for (const b of this.bolts) { b.t += p.dt; drawBolt(ctx, b.segs, b.t < 0.05 ? 1 : b.t < 0.1 ? 0.4 : b.t < 0.15 ? 0.9 : 0.3); }
@@ -117,9 +139,14 @@ export class WorldView {
     const wx = this.wctx;
     wx.clearRect(0, 0, W, H);
     const wv = { wet: p.wet, snowCover: p.snowCover, fog: p.fog, hazeCol: mix('#c8ccd2', L.hz, 0.4), visibility: p.visibility, wind: p.wind };
-    this.world.drawFar(wx, cam, W, L, { col: wv.hazeCol, fog: p.fog });
+    if (!p.backdrop) this.world.drawFar(wx, cam, W, L, { col: wv.hazeCol, fog: p.fog });
     cam.t = t;
     this.world.drawGround(wx, cam, W, L, wv);
+    if (p.backdrop) { // only the road band is drawn; darken it to the painted scene's wet dusk asphalt
+      wx.clearRect(0, 0, W, roadTop);
+      wx.save(); wx.globalCompositeOperation = 'multiply'; wx.fillStyle = '#6a6c7c'; wx.fillRect(0, roadTop, W, H - roadTop); wx.restore();
+    }
+    this.world.propsOff = !!p.backdrop;
     const emis = [];
     const extra = [];
     // traffic and parked chasers

@@ -333,7 +333,7 @@ export class World {
     for (let li = 0; li < LAYERS.length; li++) {
       const layer = LAYERS[li];
       flushExtra(layer.d);
-      const list = this.layerProps(layer, cam, W);
+      const list = this.propsOff ? [] : this.layerProps(layer, cam, W);
       const k = depthS(layer.d);
       // wires between consecutive poles
       if (layer.kind === 'roadside') {

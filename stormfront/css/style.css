@@ -331,3 +331,27 @@ h2.offer-head { text-transform: uppercase; letter-spacing: .12em; }
   .radar .status { top: calc(98px + var(--safe-t)); }
   .radar .legend.vertical { top: auto; bottom: calc(10px + var(--safe-b)); transform: none; }
 }
+/* painted scenes (player-supplied pictures) */
+.scene-art { position: fixed; display: block; pointer-events: none; image-rendering: auto; user-select: none; }
+.scene-flash { position: fixed; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at 82% 45%, rgba(200,190,255,.9), rgba(120,110,200,.25) 60%, transparent 80%); mix-blend-mode: screen; }
+.painted-menu .logo { display: none; }
+.painted-menu .menu .items { z-index: 1; }
+.painted-menu .menu .mbtn { height: var(--bh); font-size: var(--bf); padding: 0 .85em; gap: .75em; border-radius: 3px; letter-spacing: .04em;
+  background: linear-gradient(180deg, #1e222c, #12151c); border: 1px solid #4a5262; box-shadow: 0 2px 8px rgba(0,0,0,.45); }
+.painted-menu .menu .mbtn.disabled { opacity: 1; color: #6a7282; }
+.painted-menu .menu .mbtn.disabled svg { opacity: .45; }
+.painted-menu .menu .mbtn svg { width: 1.35em; height: 1.35em; margin-right: .45em; }
+.painted-menu .menu .mbtn.primary { font-size: calc(var(--bf) * 1.12); border-color: #5c8fd8; box-shadow: 0 0 0 1px rgba(80,140,230,.5) inset, 0 2px 8px rgba(0,0,0,.45); background: linear-gradient(180deg, #222e46, #141b2a); }
+.painted-menu .menu .mbtn:hover, .painted-menu .menu .mbtn.focus { border-color: #6aa0ff; background: linear-gradient(180deg, #283e68, #16223e); }
+.painted-menu .menu .mbtn .sub { font-size: .62em; }
+.scene-art.blur { filter: blur(18px) brightness(.42) saturate(1.1); transform: scale(1.06); }
+.painted-garage .banner.info { display: none; }
+.painted-garage .garage-side { pointer-events: auto; }
+.painted-garage .gs-btn { padding: 0 .9em; gap: .8em; border-radius: 3px; background: linear-gradient(180deg, #1d212b, #141820); border: 1px solid #3f4757; font-size: inherit; justify-content: flex-start; }
+.painted-garage .gs-btn svg { width: 1.4em; height: 1.4em; margin: 0 .5em 0 .3em; color: #e8edf6; }
+.painted-garage .gs-btn:hover svg { color: #fff; }
+.garage-bar { position: fixed; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; pointer-events: auto; flex-wrap: nowrap; max-width: calc(100vw - 20px); }
+.gb-btn { display: flex; align-items: center; gap: 7px; height: 44px; padding: 0 14px; font: 700 15px/1 var(--cond); letter-spacing: .05em; text-transform: uppercase; color: #e8edf6; background: linear-gradient(180deg, rgba(30,32,38,.94), rgba(16,17,21,.94)); border: 1px solid rgba(120,128,146,.4); border-radius: 5px; cursor: pointer; white-space: nowrap; }
+.gb-btn svg { width: 18px; height: 18px; color: #9fb4d4; }
+.gb-btn:hover { background: linear-gradient(180deg, #2f6fd8, #1f4fa8); border-color: #6aa0ff; }
+@media (max-width: 900px) { .gb-btn { height: 40px; padding: 0 9px; font-size: 12px; gap: 5px; } .gb-btn svg { width: 15px; height: 15px; } }

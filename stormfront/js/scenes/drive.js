@@ -1,5 +1,6 @@
 // The driving scene: vehicle physics on a side-view highway, coupled to the shared weather
 // simulation (the storms you see are the storms on the radar), plus field research actions.
+import { painted, SCENE } from '../render/scene-art.js';
 import { rt, tickClock, skipTime, go, ensureEngine } from '../core/runtime.js';
 import { game, bus, settings, activeVehicle, hasEquip, hourOfDay, season, seasonPhase, addMoney, addRP, addXP, unlockAch, saveGame, fmtDist, fmtWind } from '../core/state.js';
 import { input, touchControls } from '../core/input.js';
@@ -567,10 +568,11 @@ export const driveScene = {
     if (shake > 0.2) ctx.translate(Math.round((Math.random() - 0.5) * shake), Math.round((Math.random() - 0.5) * shake));
     this.view.render(ctx, W, {
       cam: this.cam, hour, annual, cover: sm.cover, gloom: sm.gloom, fog: sm.fog, heat: sm.heat, storms, dt: this.lastDt || 1 / 60,
-      wet: sm.wet, snowCover: sm.snowCover, visibility: 1400 * (1 - sm.fog * 0.85) * (1 - sm.rain * 0.55) * (1 - sm.snow * 0.7) + 60, wind: sm.wind,
+      wet: painted() ? Math.max(sm.wet, 0.55) : sm.wet, snowCover: sm.snowCover, visibility: 1400 * (1 - sm.fog * 0.85) * (1 - sm.rain * 0.55) * (1 - sm.snow * 0.7) + 60, wind: sm.wind,
       windX: (this.windAlong || 0) * 14, rain: sm.rain, snow: sm.snow, hail: sm.hail, traffic: this.traffic, debris: this.debris,
       vehicles: [{ rec, x: p.x, st: { dir: p.dir, wheelAngle: p.wheel, suspF: p.sF, suspR: p.sR, lift: p.lift } }],
       probes: this.probes, debrisAir: torDebris, onHail: this.onHail, cumulus: 0.8,
+      backdrop: painted() ? SCENE.driveTile : null,
     });
     ctx.restore();
     if (this.photoMode) { ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(0, 0, W, 18); ctx.fillRect(0, rt.H - 18, W, 18); }

@@ -108,12 +108,34 @@ Key scale rules:
   side-view road. Side-view art can be added to `assets/src` and the build table.
 
 * Squall-line shelf cloud art is serviceable but could be richer.
+* Painted mode: the backdrops are low-resolution pictures (525 px and 750 px wide), so they
+  look soft on large screens, and they do not change with the weather or the region.
 * The world-map terrain is a stylised biome colouring, not satellite imagery.
 * Region-card pictures are rendered once per session; the first open of a region takes a
   moment on slow devices.
 * The radar loop in live mode depends on IEM availability.
 
 ## Changelog
+
+* v0.9.5 — painted backdrops from the player's reference pictures (on by default; Settings
+  → Graphics → Scene art switches back to the drawn scenes):
+  * Lobby: the supplied menu picture fills the screen. The real buttons sit exactly over the
+    painted ones, and the painted version label is removed. Lightning flashes now and then.
+  * Garage: the supplied hangar picture is shown whole, over a blurred fill.
+    * The real Vehicles / Upgrades / Equipment / Research / Exit menu sits over the painted
+      one.
+    * A bar underneath holds Contracts, Radar, World map, Forecast desk, Archive and Office.
+    * Walking is off in this mode; the drawn, walkable garage is still in Drawn mode.
+  * Driving: the supplied gameplay picture is the sky and town behind the road, tiled
+    seamlessly. The painted HUD and the painted car were removed by
+    `tools/build_scene_art.py`.
+    * The road is dark and wet, the game's own car and traffic drive on it, and the
+      backdrop darkens at night.
+    * Tornadoes from the simulation hang from the painted cloud base; rain, hail, fog and
+      lightning flashes still follow the simulated weather.
+    * The backdrop itself always shows the same dusk storm, whatever the weather.
+  * Source pictures are in `assets/src/ref-*.jpg`; the built backdrops are in
+    `assets/scenes/`.
 
 * v0.9.4 — second pass against the new menu, gameplay, garage and radar reference shots:
   * Menu: a dusk storm sky with a warm glow under the cloud base and lightning off to the

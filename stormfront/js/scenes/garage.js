@@ -19,6 +19,7 @@ import { refreshBoard } from '../systems/missions.js';
 import { ICON } from '../ui/icons.js';
 import { audio } from '../audio/audio.js';
 import { TYPES } from '../weather/engine.js';
+import { painted, GARAGE_ART, fitRect } from '../render/scene-art.js';
 
 const FLOOR = 196, CEIL = 12, BAY_W = 196, GH = 240, ZOOM = 1.5; // interior is drawn at 1.5x pixel zoom
 // wall / floor palettes per garage level
@@ -268,15 +269,15 @@ export const garageScene = {
     const ex = this.bg.L.stations[0];
     this.px = ex.x + 90; this.dir = 1; this.walk = 0; this.camX = 0; this.t = 0;
     this.buildDOM();
-    touchControls('walk');
+    touchControls(this.painted ? null : 'walk');
     audio.silenceWorld();
     audio.clank();
     saveGame();
     this.offs = [bus.on('money', () => this.refreshDOM()), bus.on('levelup', () => this.refreshDOM())];
     this.offerT = setTimeout(() => { if (rt.scene === garageScene && !anyOverlay()) maybeOfferContract(); }, 900);
-    if (!game.tutorial.seen.garage) { game.tutorial.seen.garage = true; setTimeout(() => toast(input.touchMode ? 'Welcome to your garage. Walk with the arrow buttons and tap USE at a station. The contract board has your first job.' : 'Welcome to your garage. Walk with ← → (A/D) and press E to use stations. The contract board has your first job.', 'blue'), 500); }
+    if (!game.tutorial.seen.garage) { game.tutorial.seen.garage = true; setTimeout(() => toast(this.painted ? 'Welcome to your garage. Pick a vehicle and upgrades from the menu on the right, and take a job from Contracts below.' : input.touchMode ? 'Welcome to your garage. Walk with the arrow buttons and tap USE at a station. The contract board has your first job.' : 'Welcome to your garage. Walk with ← → (A/D) and press E to use stations. The contract board has your first job.', 'blue'), 500); }
   },
-  exit() { clearTimeout(this.offerT); this.dom.remove(); touchControls(null); this.offs.forEach(f => f()); },
+  exit() { clearTimeout(this.offerT); if (this.layout) removeEventListener('resize', this.layout); this.layout = null; this.dom.remove(); touchControls(null); this.offs.forEach(f => f()); },
   buildDOM() {
     const d = this.dom = el('div', { class: 'pass', style: { position: 'absolute', inset: 0 } });
     this.top = el('div', { class: 'hud-top' });
@@ -297,6 +298,40 @@ export const garageScene = {
     item('contract', 'Contracts', () => openContracts());
     item('exit', 'Exit', () => this.use({ id: 'exit' })).classList.add('exit');
     d.append(this.top, this.clock, this.title, this.prompt, side);
+    this.painted = painted();
+    if (this.painted) {
+      // the player's own hangar picture; the real menu sits over the painted one
+      d.classList.add('painted-garage');
+      side.innerHTML = '';
+      item('car', 'Vehicles', () => openDealership());
+      item('wrench', 'Upgrades', () => openCustomize(null, 'perf'));
+      item('box', 'Equipment', () => openCustomize(null, 'equip'));
+      item('flask', 'Research', () => openResearchLab());
+      item('exit', 'Exit', () => this.use({ id: 'exit' }));
+      const blur = el('img', { class: 'scene-art blur', src: 'assets/scenes/garage.jpg', alt: '' });
+      const art = el('img', { class: 'scene-art', src: 'assets/scenes/garage.jpg', alt: '' });
+      const bar = el('div', { class: 'garage-bar' });
+      const bb = (icon, label, fn) => { const b = el('button', { class: 'gb-btn', html: `${ICON[icon]}<span>${label}</span>` }); b.onclick = () => { if (anyOverlay()) return; audio.ui('open'); fn(); }; bar.append(b); };
+      bb('contract', 'Contracts', () => openContracts());
+      bb('radar', 'Radar', () => this.openRadar());
+      bb('map', 'World map', () => openWorldMap({ from: 'garage', onTravel: r => this.travel(r) }));
+      bb('target', 'Forecast desk', () => game.level >= 3 ? openForecastDesk(this.E) : toast('The forecast desk opens at level 3.', ''));
+      bb('archive', 'Archive', () => this.use({ id: 'archive' }));
+      bb('garage', 'Office', () => this.use({ id: 'office' }));
+      d.prepend(blur, art); d.append(bar);
+      this.layout = () => {
+        const W = innerWidth, H = innerHeight;
+        const c = fitRect(GARAGE_ART.w, GARAGE_ART.h, W, H, 'contain'), v = fitRect(GARAGE_ART.w, GARAGE_ART.h, W, H, 'cover');
+        Object.assign(art.style, { left: c.x + 'px', top: c.y + 'px', width: c.w + 'px', height: c.h + 'px' });
+        Object.assign(blur.style, { left: v.x + 'px', top: v.y + 'px', width: v.w + 'px', height: v.h + 'px' });
+        const M = GARAGE_ART.menu;
+        Object.assign(side.style, { position: 'fixed', transform: 'none', left: (c.x + M.x * c.s) + 'px', top: (c.y + M.items[0] * c.s) + 'px', width: (M.w * c.s) + 'px', gap: '0' });
+        [...side.children].forEach((b, i) => Object.assign(b.style, { position: 'absolute', left: 0, right: 0, top: ((M.items[i] - M.items[0]) * c.s) + 'px', height: (M.h * c.s) + 'px', fontSize: Math.max(10, 7.2 * c.s) + 'px', minWidth: 0 }));
+        const below = H - (c.y + c.h);
+        bar.style.top = (below >= 52 ? c.y + c.h + (below - 44) / 2 : H - 52) + 'px';
+      };
+      addEventListener('resize', this.layout); this.layout();
+    }
     document.getElementById('ui').append(d);
     this.refreshDOM();
   },
@@ -372,6 +407,7 @@ export const garageScene = {
     if (input.pressed('radar')) this.openRadar();
     if (input.pressed('contracts')) openContracts();
     if (input.pressed('map')) openWorldMap({ from: 'garage', onTravel: r => this.travel(r) });
+    if (this.painted) { this.prompt.classList.add('hidden'); audio.soundscape({ garage: true, rain: this.outsideRain || 0, inside: true, wind: 0 }); return; }
     const mv = (input.down('right') ? 1 : 0) - (input.down('left') ? 1 : 0);
     const W = this.bg.W;
     if (mv) { this.dir = mv; this.px = clamp(this.px + mv * 78 * dt, 30, W - 30); const before = Math.floor(this.walk / Math.PI); this.walk += dt * 11; if (Math.floor(this.walk / Math.PI) !== before) audio.footstep(); }
@@ -391,6 +427,7 @@ export const garageScene = {
     audio.soundscape({ garage: true, rain: this.outsideRain || 0, inside: true, wind: 0 });
   },
   render(out) {
+    if (this.painted) { out.fillStyle = '#000'; out.fillRect(0, 0, rt.W, rt.H); return; }
     const W = Math.ceil(rt.W / ZOOM), cam = Math.round(this.camX), S = STYLE[this.level - 1];
     if (!this.buf || this.buf.width !== W) [this.buf, this.bctx] = canvas(W, GH);
     const ctx = this.bctx;
