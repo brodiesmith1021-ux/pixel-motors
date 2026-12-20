@@ -5,19 +5,153 @@
 import { canvas, R, P, H, V, poly, disc, ellipse, line, outline, shadeBands, atop, text35, dither } from './pix.js';
 import { ramp, mix, shade, rgba, mulberry } from '../core/util.js';
 import { VEHICLE } from '../data/vehicles.js';
+import { VEHICLE_ART } from '../data/vehicle-art.js';
 
 const PAD_X = 10, SPR_H = 84, GROUND = 6; // sprite layout
 const cache = new Map();
 
 export function vehicleSprite(rec) {
   const def = VEHICLE[rec.id];
-  const key = `${rec.id}|${rec.paint.body}|${rec.paint.accent}|${rec.paint.trim}|${rec.livery}|${rec.roof}|${rec.wheels}|${Math.round((rec.damage || 0) * 4)}`;
+  const art = ART[rec.id];
+  const useArt = art && art.ready;
+  const key = useArt
+    ? `img|${rec.id}|${rec.paint.body}|${Math.round((rec.damage || 0) * 4)}`
+    : `${rec.id}|${rec.paint.body}|${rec.paint.accent}|${rec.paint.trim}|${rec.livery}|${rec.roof}|${rec.wheels}|${Math.round((rec.damage || 0) * 4)}`;
   let s = cache.get(key);
   if (s) return s;
-  s = build(def, rec);
+  s = useArt ? buildFromArt(def, rec, art) : build(def, rec);
+  if (art && !useArt) return s; // art still loading: use the procedural stand-in, don't cache it
   cache.set(key, s);
   if (cache.size > 60) cache.delete(cache.keys().next().value);
   return s;
+}
+
+// ------------------------------------------------------------------ bitmap vehicle art
+// Hand-drawn sprites from assets/vehicles (cut by tools/build_vehicle_sprites.py). Side views
+// have their wheels cut out and re-drawn as spinning sprites; 3/4 views keep them painted on.
+const ART = {};
+for (const id in VEHICLE_ART) ART[id] = { meta: VEHICLE_ART[id], ready: false };
+const loadImg = src => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+let artPromise = null;
+export function preloadVehicleArt(base = '') {
+  if (artPromise) return artPromise;
+  artPromise = Promise.all(Object.keys(ART).map(async id => {
+    const a = ART[id];
+    const [side, alt, hero] = await Promise.all([
+      loadImg(`${base}assets/vehicles/${id}.png`),
+      a.meta.alt ? loadImg(`${base}assets/vehicles/${id}-alt.png`) : null,
+      loadImg(`${base}assets/vehicles/${id}-hero.png`),
+    ]);
+    if (!side) return;
+    Object.assign(a, { side, alt, hero, ready: true });
+  })).then(() => { cache.clear(); });
+  return artPromise;
+}
+export const hasVehicleArt = id => !!(ART[id] && ART[id].ready);
+
+const lumOf = (r, g, b) => (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+const hexRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+// Repaint the neutral body panels with the chosen colour, keeping the art's shading.
+// Light-bodied vehicles remap the bright neutral band, dark ones the dark band, so
+// lettering, glass, tyres and lights keep their own colours.
+function tintCanvas(c, def, paint) {
+  if (!paint || paint.body === def.paint.body) return;
+  const x = c.getContext('2d'), id = x.getImageData(0, 0, c.width, c.height), d = id.data;
+  const dark = lumOf(...hexRgb(def.paint.body)) < 0.4;
+  const [lo, hi] = def.tintBand || (dark ? [0.12, 0.46] : [0.5, 1.0]);
+  const maxChroma = dark ? 26 : 52; // white paint is shaded with blue-grey; keep those pixels
+  const base = hexRgb(paint.body), sh = hexRgb(ramp(paint.body, -0.5)), hl = hexRgb(ramp(paint.body, 0.22));
+  for (let i = 0; i < d.length; i += 4) {
+    if (!d[i + 3]) continue;
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (mx - mn > maxChroma) continue; // coloured: glass, lights, rust, decals
+    if (r > g + 28 && r > b + 28) continue; // warm: lamps and rust streaks
+    const L = lumOf(r, g, b);
+    if (L < lo || L > hi) continue;
+    const t = (L - lo) / (hi - lo);
+    const a = t < 0.7 ? sh : base, bb = t < 0.7 ? base : hl, k = t < 0.7 ? t / 0.7 : (t - 0.7) / 0.3;
+    d[i] = a[0] + (bb[0] - a[0]) * k; d[i + 1] = a[1] + (bb[1] - a[1]) * k; d[i + 2] = a[2] + (bb[2] - a[2]) * k;
+  }
+  x.putImageData(id, 0, 0);
+}
+// Lights glow in the emissive pass: red tail/marker lamps anywhere, bright warm or
+// blue-white lamps near the nose, amber beacons on the roof.
+function lightsFrom(src, front) {
+  const W = src.width, H = src.height;
+  const d = src.getContext('2d').getImageData(0, 0, W, H).data;
+  const [c, x] = canvas(W, H);
+  const out = x.createImageData(W, H), o = out.data;
+  for (let y = 0; y < H; y++) for (let X = 0; X < W; X++) {
+    const i = (y * W + X) * 4;
+    if (!d[i + 3]) continue;
+    const r = d[i], g = d[i + 1], b = d[i + 2], L = lumOf(r, g, b);
+    const nose = X > W * (1 - front) && y > H * 0.35;
+    const red = r > 150 && g < 80 && b < 80 && r - g > 90;
+    const amber = r > 220 && g > 120 && g < 200 && b < 90 && y < H * 0.45;
+    const lamp = nose && L > 0.86 && (r - b > 18 || b - r > 22);
+    if (red || amber || lamp) { o[i] = r; o[i + 1] = g; o[i + 2] = b; o[i + 3] = 255; }
+  }
+  x.putImageData(out, 0, 0);
+  return c;
+}
+function wheelFrames(srcCtx, cx, cy, r) {
+  const D = r * 2 + 3, N = 8;
+  const [one, ox] = canvas(D, D);
+  ox.drawImage(srcCtx.canvas, cx - r - 1, cy - r - 1, D, D, 0, 0, D, D);
+  const [mask, mx] = canvas(D, D); disc(mx, r + 1, r + 1, r + 0.5, '#000');
+  ox.globalCompositeOperation = 'destination-in'; ox.drawImage(mask, 0, 0); // one pass: disc() draws row by row
+  const [c, x] = canvas(D * N, D);
+  x.imageSmoothingEnabled = false;
+  for (let f = 0; f < N; f++) {
+    x.save(); x.translate(f * D + D / 2, D / 2); x.rotate(f / N * Math.PI * 2 / 5); // 5-lug rims repeat every 72 deg
+    x.drawImage(one, -D / 2, -D / 2); x.restore();
+  }
+  return { c, D, N, r };
+}
+function buildFromArt(def, rec, art) {
+  const A = art.meta, side = art.side;
+  const W = A.w + PAD_X * 2, Ht = Math.max(SPR_H, A.h + GROUND + 2);
+  const gy = Ht - GROUND, ox = PAD_X, oy = gy - A.h;
+  const rng = mulberry(def.len * 31 + def.id.length);
+  const damage = rec.damage || 0;
+  const [back, kx] = canvas(W, Ht);
+  const layer = img => {
+    const [c, x] = canvas(W, Ht);
+    x.drawImage(img, ox, oy);
+    tintCanvas(c, def, rec.paint);
+    return [c, x];
+  };
+  const [body, bx] = layer(side);
+  const [bodyAlt, ax] = art.alt ? layer(art.alt) : [body, bx];
+  const emis = lightsFrom(body, A.wb ? 0.1 : 0.35);
+  const emisAlt = art.alt ? lightsFrom(bodyAlt, 0.1) : emis;
+  const wheels = [];
+  if (A.wb) for (const wx of A.wb) {
+    const cx = ox + wx, cy = gy - 1 - A.wr;
+    wheels.push({ x: wx, ...wheelFrames(bx, cx, cy, A.wr) });
+    disc(kx, cx, cy, A.wr + 1, '#0b0c10'); // dark wheel well behind the tyre
+    for (const x of art.alt ? [bx, ax] : [bx]) { x.save(); x.globalCompositeOperation = 'destination-out'; disc(x, cx, cy, A.wr + 0.5, '#000'); x.restore(); }
+  }
+  if (damage > 0.05) {
+    const n = Math.round(damage * 18);
+    const pts = []; for (let i = 0; i < n; i++) pts.push([ox + 6 + rng() * (A.w - 12), oy + A.h * (0.35 + rng() * 0.45)]);
+    for (const x of art.alt ? [bx, ax] : [bx]) {
+      x.save(); x.globalCompositeOperation = 'source-atop';
+      pts.forEach(([px, py], i) => { dither(x, Math.round(px), Math.round(py), 4, 2, 'rgba(20,18,16,0.55)', i); P(x, px + 1, py - 1, 'rgba(255,255,255,0.35)'); });
+      x.restore();
+    }
+  }
+  return { body, bodyAlt, back, emis, emisAlt, w: W, h: Ht, padX: PAD_X, ground: GROUND, def, img: true, wheels };
+}
+// Large 3/4 view for the dealership and customise screens, in the vehicle's current paint.
+export function vehicleHero(rec) {
+  const art = ART[rec.id];
+  if (!art || !art.ready || !art.hero) return null;
+  const [c, x] = canvas(art.hero.width, art.hero.height);
+  x.drawImage(art.hero, 0, 0);
+  tintCanvas(c, VEHICLE[rec.id], rec.paint);
+  return c;
 }
 
 function build(def, rec) {
@@ -401,7 +535,7 @@ export function wheelSheet(r, style, tireCol = '#18181b') {
 export function drawVehicle(ctx, rec, x, groundY, st = {}) {
   const spr = vehicleSprite(rec);
   const def = spr.def;
-  const ws = wheelSheet(def.wr, rec.wheels || 'steel');
+  const ws = spr.img ? null : wheelSheet(def.wr, rec.wheels || 'steel');
   const dir = st.dir || 1;
   const sy = Math.round(groundY - spr.h + spr.ground);
   const bodyLift = st.lift || 0;
@@ -418,6 +552,17 @@ export function drawVehicle(ctx, rec, x, groundY, st = {}) {
   const oR = Math.round((st.suspR || 0) + bodyLift), oF = Math.round((st.suspF || 0) + bodyLift);
   ctx.drawImage(spr.back, 0, 0, half, spr.h, X, sy + oR, half, spr.h);
   ctx.drawImage(spr.back, half, 0, spr.w - half, spr.h, X + half, sy + oF, spr.w - half, spr.h);
+  if (spr.img) {
+    const body = dir < 0 ? spr.bodyAlt : spr.body;
+    ctx.drawImage(body, 0, 0, half, spr.h, X, sy + oR, half, spr.h);
+    ctx.drawImage(body, half, 0, spr.w - half, spr.h, X + half, sy + oF, spr.w - half, spr.h);
+    for (const w of spr.wheels) {
+      const f = ((Math.floor((st.wheelAngle || 0) / (Math.PI * 2 / 5) * w.N) % w.N) + w.N) % w.N;
+      ctx.drawImage(w.c, f * w.D, 0, w.D, w.D, X + spr.padX + w.x - w.r - 1, Math.round(groundY - 2 * w.r - 2 + (st.wheelLift || 0)), w.D, w.D);
+    }
+    ctx.restore();
+    return { spr, sy, oR, oF };
+  }
   const frame = ((Math.floor((st.wheelAngle || 0) / (Math.PI * 2) * ws.N) % ws.N) + ws.N) % ws.N;
   for (const ax of def.wb) {
     const wx = X + spr.padX + ax - def.wr - 1, wy = Math.round(groundY - def.wr * 2 - 1 + (st.wheelLift || 0));
@@ -438,8 +583,9 @@ export function drawVehicleEmissive(ctx, rec, x, groundY, st = {}, k = 1) {
   const X = Math.round(x), half = Math.round(spr.w / 2);
   const oR = Math.round((st.suspR || 0) + (st.lift || 0)), oF = Math.round((st.suspF || 0) + (st.lift || 0));
   ctx.globalAlpha = k;
-  ctx.drawImage(spr.emis, 0, 0, half, spr.h, X, sy + oR, half, spr.h);
-  ctx.drawImage(spr.emis, half, 0, spr.w - half, spr.h, X + half, sy + oF, spr.w - half, spr.h);
+  const em = spr.img && dir < 0 ? spr.emisAlt : spr.emis;
+  ctx.drawImage(em, 0, 0, half, spr.h, X, sy + oR, half, spr.h);
+  ctx.drawImage(em, half, 0, spr.w - half, spr.h, X + half, sy + oF, spr.w - half, spr.h);
   ctx.restore();
 }
 // Static preview (garage, dealership, thumbnails)

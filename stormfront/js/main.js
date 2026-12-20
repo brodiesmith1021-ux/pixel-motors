@@ -6,6 +6,7 @@ import { audio } from './audio/audio.js';
 import { toast } from './ui/ui.js';
 import { fmtMoney } from './core/util.js';
 import { VEHICLE } from './data/vehicles.js';
+import { preloadVehicleArt } from './render/vehicles.js';
 import { LEVEL_PERKS } from './data/progression.js';
 import { menuScene } from './scenes/menu.js';
 import { driveScene } from './scenes/drive.js';
@@ -14,6 +15,9 @@ import { garageScene } from './scenes/garage.js';
 rt.scenes = Object.assign(rt.scenes || {}, { menu: menuScene, drive: driveScene, garage: garageScene });
 
 initCanvas();
+// Vehicle sprites are small local PNGs; the boot screen stays up until they are in.
+let artReady = false;
+preloadVehicleArt().then(() => { artReady = true; });
 
 // Audio may only start after a user gesture.
 const unlock = () => {
@@ -44,7 +48,7 @@ function frame(now) {
     console.error(e);
   }
   input.endFrame();
-  if (!booted) { booted = true; document.getElementById('boot').classList.add('gone'); }
+  if (!booted && artReady) { booted = true; document.getElementById('boot').classList.add('gone'); }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

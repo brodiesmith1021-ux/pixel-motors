@@ -1,10 +1,29 @@
-<!DOCTYPE html><html><body style="margin:0;background:#3a4660"><canvas id="c" width="640" height="420" style="width:1280px;height:840px;image-rendering:pixelated"></canvas>
+<!DOCTYPE html><html><body style="margin:0;background:#3a4660"><canvas id="c" width="720" height="560" style="width:1440px;height:1120px;image-rendering:pixelated"></canvas>
 <script type="module">
-import { drawVehicle } from '../js/render/vehicles.js';
+// Dev gallery: every vehicle facing right, facing left, repainted and damaged.
+import { drawVehicle, drawVehicleEmissive, preloadVehicleArt } from '../js/render/vehicles.js';
 import { VEHICLES } from '../js/data/vehicles.js';
 import { newVehicleRecord } from '../js/core/state.js';
-const c = document.getElementById('c'), x = c.getContext('2d'); x.imageSmoothingEnabled=false;
-x.fillStyle='#55627c'; x.fillRect(0,0,640,420);
-VEHICLES.forEach((v,i)=>{ const r=newVehicleRecord(v.id); if(i%3==1) r.roof='lightbar'; if(i%3==2) r.roof='mast'; const gx=10+(i%2)*320, gy=95+Math.floor(i/2)*100; x.fillStyle='#2a2d33'; x.fillRect(gx-10,gy,320,4); drawVehicle(x,r,gx,gy,{wheelAngle:i}); x.fillStyle='#fff'; x.font='10px sans-serif'; x.fillText(v.name,gx,gy+14); });
-window.done=true;
+await preloadVehicleArt('../');
+const c = document.getElementById('c'), x = c.getContext('2d'); x.imageSmoothingEnabled = false;
+x.fillStyle = '#55627c'; x.fillRect(0, 0, 720, 560);
+const night = new URLSearchParams(location.search).has('night');
+VEHICLES.forEach((v, i) => {
+  const gy = 80 + i * 64;
+  const variants = [
+    [newVehicleRecord(v.id), 1, 0.3],
+    [newVehicleRecord(v.id), -1, 1.1],
+    [Object.assign(newVehicleRecord(v.id), { paint: { body: '#c8281e', accent: '#fff', trim: '#111' } }), 1, 2.2],
+    [Object.assign(newVehicleRecord(v.id), { paint: { body: '#2a6ad8', accent: '#fff', trim: '#111' }, damage: 0.8 }), 1, 3.0],
+  ];
+  variants.forEach(([r, dir, wa], k) => {
+    const gx = 8 + k * 178;
+    x.fillStyle = '#2a2d33'; x.fillRect(gx - 4, gy, 172, 3);
+    drawVehicle(x, r, gx, gy, { dir, wheelAngle: wa });
+    if (night) drawVehicleEmissive(x, r, gx, gy, { dir }, 1);
+  });
+  x.fillStyle = '#fff'; x.font = '9px sans-serif'; x.fillText(v.name, 8, gy + 12);
+});
+if (night) { x.globalCompositeOperation = 'destination-over'; }
+window.done = true;
 </script></body></html>

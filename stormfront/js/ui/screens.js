@@ -10,7 +10,15 @@ import { VEHICLES, VEHICLE, PAINTS, LIVERIES, WHEELS, ROOF, UPGRADES, vehicleSta
 import { EQUIPMENT, EQUIP, RESEARCH, GARAGE_LEVELS, ACHIEVEMENTS, LEVEL_PERKS, levelXp } from '../data/progression.js';
 import { refreshBoard, acceptContract, abandonContract, timeLeft, CONTRACT_ICONS, boardSize } from '../systems/missions.js';
 import { FC_MODES, issueForecast } from '../systems/research.js';
-import { vehiclePreview } from '../render/vehicles.js';
+import { vehiclePreview, vehicleHero } from '../render/vehicles.js';
+// Large preview: the 3/4 hero art when the model has it, else the side view at 2x.
+const bigPreview = (rec, h = 168) => {
+  const hero = vehicleHero(rec);
+  if (!hero) { const c = vehiclePreview(rec, 2); c.style.maxWidth = '92%'; return c; }
+  const k = Math.max(1, Math.min(3, Math.floor(h / hero.height * 2) / 2));
+  Object.assign(hero.style, { width: `${hero.width * k}px`, height: `${hero.height * k}px`, maxWidth: '92%', maxHeight: `${h}px`, objectFit: 'contain', imageRendering: 'pixelated' });
+  return hero;
+};
 import { View, drawBaseMap } from '../radar/geo.js';
 import { routePoint, routeLenKm } from '../world/route.js';
 import { TYPES, stormTitle } from '../weather/engine.js';
@@ -205,7 +213,7 @@ export function openDealership() {
     right.innerHTML = '';
     const v = sel, rec = newVehicleRecord(v.id), st = vehicleStats(v, rec);
     const pv = el('div', { class: 'preview', style: { height: '200px', flex: 'none' } });
-    const c = vehiclePreview(rec, 2); c.style.maxWidth = '92%'; pv.append(c);
+    pv.append(bigPreview(rec, 184));
     const info = el('div', { class: 'section col' });
     info.innerHTML = `<div style="display:flex;align-items:baseline;gap:10px"><h3 style="font-size:24px;margin:0">${v.name}</h3><span class="dim">${v.year} ${v.maker} · ${v.cls}</span></div><p class="dim">${v.desc}</p>
       ${statRow('Top speed', st.top, 220, fmtSpeed(st.top).split(' ')[0])}${statRow('Acceleration', st.accel)}${statRow('Braking', st.brake)}${statRow('Grip', st.grip)}${statRow('Armour', st.armor, 1, null, 'gold')}${statRow('Ride', st.ride)}${statRow('Range', st.fuel * 7, 1100, fmtDist(st.fuel * 7).split(' ')[0])}
@@ -237,7 +245,7 @@ export function openCustomize(onChange) {
   const right = el('div', { class: 'col grow' }, vsel, pv, panel);
   const head = tabs([['paint', 'Paint'], ['body', 'Body & Wheels'], ['perf', 'Performance'], ['equip', 'Equipment'], ['repair', 'Service']], tab, t => { tab = t; draw(); });
   sc.head.insertBefore(head, sc.head.lastChild);
-  const drawPreview = () => { pv.innerHTML = ''; const c = vehiclePreview(rec, 2); c.style.maxWidth = '92%'; pv.append(c); onChange && onChange(); };
+  const drawPreview = () => { pv.innerHTML = ''; pv.append(bigPreview(rec, 174)); onChange && onChange(); };
   const pay = (cost, fn) => { if (game.money < cost) { toast('Not enough money.', 'red'); audio.ui('error'); return; } if (cost) { addMoney(-cost, 'custom'); audio.ui('cash'); } fn(); drawPreview(); draw(); };
   const draw = () => {
     vsel.innerHTML = '';
@@ -245,12 +253,14 @@ export function openCustomize(onChange) {
     panel.innerHTML = '';
     const def = VEHICLE[rec.id];
     if (tab === 'paint') {
-      for (const [part, label] of [['body', 'Body colour'], ['accent', 'Accent / stripe colour']]) {
+      const parts = def.factory ? [['body', 'Body colour']] : [['body', 'Body colour'], ['accent', 'Accent / stripe colour']];
+      for (const [part, label] of parts) {
         const s = el('div', { class: 'section col' }, el('h3', {}, `${label} · $300`));
         const sw = el('div', { class: 'swatches' });
         for (const [name, col, req] of PAINTS) { const ok = reqMet(req); const d = el('div', { class: 'sw' + (rec.paint[part] === col ? ' on' : '') + (ok ? '' : ' lock'), title: ok ? name : `${name} — ${reqText(req)}`, style: { background: col } }); d.onclick = () => { if (!ok) return toast(reqText(req), 'red'); if (rec.paint[part] === col) return; pay(300, () => { rec.paint[part] = col; }); }; sw.append(d); }
         s.append(sw); panel.append(s);
       }
+      if (def.factory) { panel.append(el('div', { class: 'section', html: '<h3>Livery</h3><p class="dim">This model wears its factory STORMFRONT livery. The body colour repaints its panels and keeps the decals.</p>' })); return; }
       const lv = el('div', { class: 'section col' }, el('h3', {}, 'Livery · $600'));
       const row = el('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } });
       for (const l of LIVERIES) { const ok = reqMet(l.req); const o = el('div', { class: 'opt' + (rec.livery === l.id ? ' on' : '') + (ok ? '' : ' lock'), title: ok ? '' : reqText(l.req) }, l.name); o.onclick = () => { if (!ok) return toast(reqText(l.req), 'red'); if (rec.livery !== l.id) pay(l.id === 'none' ? 0 : 600, () => { rec.livery = l.id; }); }; row.append(o); }
@@ -262,7 +272,8 @@ export function openCustomize(onChange) {
         for (const w of list) { const ok = reqMet(w.req); const o = el('div', { class: 'opt' + (rec[key] === w.id ? ' on' : '') + (ok ? '' : ' lock') }, `${w.name}${w.cost ? ' · ' + fmtMoney(w.cost) : ''}`); o.onclick = () => { if (!ok) return toast(reqText(w.req), 'red'); if (rec[key] !== w.id) pay(w.cost, () => { rec[key] = w.id; }); }; row.append(o); }
         s.append(row); panel.append(s);
       };
-      opts('Wheels', WHEELS, 'wheels'); opts('Roof equipment', ROOF, 'roof');
+      if (def.factory) panel.append(el('div', { class: 'section', html: `<h3>Factory build</h3><p class="dim">The ${def.name}'s wheels and roof equipment are part of its build. Performance parts and equipment can still be fitted in the other tabs.</p>` }));
+      else { opts('Wheels', WHEELS, 'wheels'); opts('Roof equipment', ROOF, 'roof'); }
     } else if (tab === 'perf') {
       const st = vehicleStats(def, rec);
       panel.append(el('div', { class: 'section', html: statRow('Top speed', st.top, 230, fmtSpeed(st.top).split(' ')[0]) + statRow('Acceleration', st.accel) + statRow('Braking', st.brake) + statRow('Grip', st.grip) + statRow('Armour', st.armor, 1, null, 'gold') + statRow('Ride', st.ride) + `<div class="kv" style="margin-top:6px"><span>Wind tolerance</span><span>${fmtWind(st.windLimit)}</span><span>Range</span><span>${fmtDist(st.fuel * 7)}</span></div>` }));

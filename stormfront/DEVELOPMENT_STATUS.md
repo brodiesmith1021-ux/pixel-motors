@@ -96,12 +96,28 @@ Key scale rules:
 
 ## Known issues / next steps
 
+* VIV-1, VIV-2 and Tempest D3 only exist as 3/4 views, so they look slightly angled on the
+  side-view road. Side-view art can be added to `assets/src` and the build table.
+
 * Squall-line shelf cloud art is serviceable but could be richer.
 * Garage level 1 walls are plain. Levels 2–4 add more detail.
 * The radar loop in live mode depends on IEM availability.
 
 ## Changelog
 
+* v0.9.2 — vehicle art from the provided sprite sheets:
+  * All eight vehicles now use the supplied pixel art. Source sheets are in `assets/src`.
+  * `tools/build_vehicle_sprites.py` removes the baked-in checkerboard and keeps the
+    STORMFRONT lettering readable in both driving directions. It also cuts sprites to game
+    scale, finds wheel positions and writes `js/data/vehicle-art.js`.
+  * Side-view models (Scout, Cirrus, Meridian, Hauler, Bastion) have spinning wheels and
+    suspension. The 3/4-view intercept vehicles (VIV-1, VIV-2, Tempest D3) keep their
+    wheels painted on.
+  * Paint repaints the body panels and keeps the decals. Livery, wheel and roof options are
+    hidden for these factory builds.
+  * The dealership and customise screens show the large 3/4 views.
+  * Renamed to fit the art: Cirrus Chase SUV, Bastion "Pursuit Interceptor" (sedan), and
+    Tempest D3 (was Overland Expedition).
 * v0.9.1 — test-and-polish pass:
   * Overlay screens now sit above the HUD, so the tutorial hint no longer shows through.
   * Scrolling side panels no longer squash their sections (forecast desk).
