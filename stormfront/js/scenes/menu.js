@@ -5,8 +5,8 @@ import { game, setGame, newGame, loadGame, hasSave, saveGame } from '../core/sta
 import { input, touchControls } from '../core/input.js';
 import { REGION } from '../data/regions.js';
 import { WorldView } from '../world/view.js';
-import { HZ, depthS } from '../world/world.js';
-import { el, fmtMoney } from '../core/util.js';
+import { HZ, depthS, depthY, ROAD } from '../world/world.js';
+import { el, fmtMoney, mix, rgb, hash2 } from '../core/util.js';
 import { ICON, TWISTER_LOGO } from '../ui/icons.js';
 import { modal, anyOverlay, closeTop, fadeTo, toast } from '../ui/ui.js';
 import { openSettings, openArchive } from '../ui/screens.js';
@@ -14,7 +14,7 @@ import { openRadar } from '../radar/radar.js';
 import { audio } from '../audio/audio.js';
 import { routePoint } from '../world/route.js';
 
-export const VERSION = 'v0.9.3';
+export const VERSION = 'v0.9.4';
 
 // A fixed, hand-tuned storm for the title scene (not part of any save).
 const DEMO = { id: 90001, seed: 4242, type: 'supercell', intensity: 0.96, stage: 'mature', radius: 18, dir: 60, tornado: { ef: 3, strength: 1, age: 4 } };
@@ -89,10 +89,46 @@ export const menuScene = {
     if (this.nextBolt < 0) {
       this.nextBolt = 2.5 + Math.random() * 5;
       const o = (this.view.stormScr || [])[0];
-      if (o && o.baseY) this.view.strike(o.scr.x - 120 + Math.random() * 150, o.scr.ground, o.baseY, 9 + Math.random() * 8, (Math.random() * 1e6) | 0, Math.random() < 0.7);
+      if (o && o.baseY) this.view.strike(rt.W * (0.72 + Math.random() * 0.22), o.scr.ground, o.baseY, 9 + Math.random() * 8, (Math.random() * 1e6) | 0, Math.random() < 0.7);
     }
     audio.soundscape({ rain: 0.04, wind: 18, tornado: 0, night: false, biome: 'plains' });
     void anyOverlay;
+  },
+  // pasture and a close ranch fence in front of the scene (the menu shot has no road)
+  foreground(ctx, W) {
+    const y0 = Math.round(depthY(ROAD.far)) - 5, h = 360 - y0;
+    if (!this.fg || this.fg.width !== W) {
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = h;
+      const g = cv.getContext('2d'), id = g.createImageData(W, h), d = id.data;
+      for (let y = 0; y < h; y++) {
+        const t = y / h;
+        const base = rgb(mix('#3a3a22', '#12160c', Math.pow(t, 0.7)));
+        for (let x = 0; x < W; x++) {
+          const n = hash2(x, y, 3), blade = hash2(x, Math.floor(y / (2 + t * 5)), 9);
+          let k = 0.82 + n * 0.3 + (blade > 0.86 ? 0.35 : blade < 0.1 ? -0.25 : 0);
+          const warm = Math.pow(1 - t, 4) * 0.28 * (0.6 + 0.4 * hash2(Math.floor(x / 9), 1, 4));
+          const o = (y * W + x) * 4;
+          d[o] = base[0] * k + 150 * warm; d[o + 1] = base[1] * k + 90 * warm; d[o + 2] = base[2] * k + 40 * warm; d[o + 3] = Math.min(255, y * 40);
+        }
+      }
+      g.putImageData(id, 0, 0);
+      // fence: posts and rails, running slightly towards the camera on the right
+      const x0 = Math.round(W * 0.4), yAt = x => 20 + (x - x0) / (W - x0) * 18;
+      const rail = (off) => { for (let x = x0; x < W; x++) { const y = Math.round(yAt(x) + off); g.fillStyle = '#2a1c12'; g.fillRect(x, y, 1, 3); g.fillStyle = '#6a4a30'; g.fillRect(x, y, 1, 1); } };
+      rail(8); rail(19);
+      for (let i = 0, x = x0; x < W + 10; i++, x += 30 + i * 3) {
+        const y = Math.round(yAt(x)), ph = 30 + (x - x0) / (W - x0) * 14, pw = 3 + Math.round((x - x0) / (W - x0) * 2);
+        g.fillStyle = '#20150e'; g.fillRect(x, y, pw, ph); g.fillStyle = '#5a3e28'; g.fillRect(x, y, 1, ph); g.fillStyle = '#7a5a3a'; g.fillRect(x, y, pw, 1);
+      }
+      // tall grass tufts in front
+      for (let i = 0; i < W / 4; i++) {
+        const x = Math.floor(hash2(i, 7, 1) * W), y = h - Math.floor(hash2(i, 8, 2) * h * 0.5), hh = 3 + Math.floor(hash2(i, 9, 3) * 7);
+        g.fillStyle = hash2(i, 3, 3) > 0.5 ? '#3a4220' : '#262e16'; g.fillRect(x, y - hh, 1, hh); g.fillRect(x + 2, y - hh + 2, 1, hh - 2);
+      }
+      this.fg = cv;
+    }
+    ctx.drawImage(this.fg, 0, y0);
+    if (this.view.flash > 0.02) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = this.view.flash * 0.3; ctx.fillStyle = '#9aa8d8'; ctx.fillRect(0, y0, W, h); ctx.restore(); }
   },
   render(ctx) {
     const W = rt.W;
@@ -100,12 +136,13 @@ export const menuScene = {
     // sunset behind the storm: golden light low in the west under the anvil
     const storm = { s: DEMO, along: 1.6, cross: 22, flip: false, torScr: { mode: 'sky', x: W * 0.6, km: 22 } };
     this.view.render(ctx, W, {
-      cam: this.cam, hour: 20.0, annual: 0.55, cover: 0.5, gloom: 0.42, fog: 0, heat: 0, storms: [storm], dt: 1 / 60,
+      cam: this.cam, hour: 20.15, annual: 0.55, cover: 0.68, gloom: 0.2, fog: 0, heat: 0, storms: [storm], dt: 1 / 60,
       wet: 0.1, snowCover: 0, visibility: 1100, wind: 22, windX: -40, rain: 0, snow: 0, hail: 0, traffic: [], debris: [],
       vehicles: [], cumulus: 0.4,
     });
+    this.foreground(ctx, W);
     // cinematic vignette so the menu stays legible
-    const g = ctx.createLinearGradient(0, 0, W * 0.55, 0); g.addColorStop(0, 'rgba(4,6,12,0.62)'); g.addColorStop(1, 'rgba(4,6,12,0)');
+    const g = ctx.createLinearGradient(0, 0, W * 0.5, 0); g.addColorStop(0, 'rgba(4,6,12,0.5)'); g.addColorStop(1, 'rgba(4,6,12,0)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, 360);
     void HZ;
   },

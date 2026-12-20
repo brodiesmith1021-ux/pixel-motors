@@ -317,3 +317,17 @@ body.touch-drive .gs-btn svg { width: 15px; height: 15px; }
 h2.offer-head { text-transform: uppercase; letter-spacing: .12em; }
 .modal .mf .btn.ghost { border-color: rgba(140,150,170,.4); }
 @media (max-width: 560px) { .offer { flex-direction: column; } .offer-pic { width: 100%; } }
+/* radar: slim vertical reflectivity scale on the left edge */
+.radar .legend.vertical { left: calc(10px + var(--safe-l)); top: 50%; bottom: auto; transform: translateY(-50%); padding: 8px 8px 6px; }
+.legend .vrow { display: flex; gap: 8px; }
+.legend .vcol { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.legend .vlab { font-family: var(--cond); font-weight: 700; font-size: 11px; color: var(--dim); letter-spacing: .05em; }
+.legend .vwrap { display: flex; gap: 3px; }
+.legend .vscale { width: 10px; height: 170px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255,255,255,.12); }
+.legend .vticks { display: flex; flex-direction: column; justify-content: space-between; font-family: var(--cond); font-size: 10px; color: var(--dim); height: 170px; }
+.legend .vnote { max-width: 120px; margin-top: 6px; font-size: 10px; color: var(--faint, #8892a6); }
+@media (max-height: 460px) { .legend .vscale, .legend .vticks { height: 110px; } }
+@media (max-height: 460px) {
+  .radar .status { top: calc(98px + var(--safe-t)); }
+  .radar .legend.vertical { top: auto; bottom: calc(10px + var(--safe-b)); transform: none; }
+}

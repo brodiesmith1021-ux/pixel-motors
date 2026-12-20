@@ -29,13 +29,15 @@ export function lighting(hour, annual, cover, gloom, fog = 0, heat = 0) {
   const night = clamp((-e + 2) / 12, 0, 1);
   // storm cover: grey-out, and under heavy cores a sickly green-teal cast
   const c = clamp(cover, 0, 1);
-  const stormTop = mix('#3c434e', '#0a0d14', night), stormHz = mix(mix('#6c7684', '#8a8a78', gloom * 0.5), '#141820', night);
-  top = mix(top, stormTop, c * 0.85); hz = mix(hz, stormHz, c * 0.7);
-  amb = mix(amb, mix('#8a96a0', '#4a5a58', gloom), c * 0.75);
+  // storm decks read blue-violet; low sun keeps a warm band glowing under the cloud base
+  const golden = clamp(1 - Math.abs(e - 3) / 9, 0, 1) * (1 - night);
+  const stormTop = mix('#34324c', '#0a0a16', night), stormHz = mix(mix('#6c6a88', '#8a8a78', gloom * 0.5), '#16141e', night);
+  top = mix(top, stormTop, c * 0.85); hz = mix(hz, mix(stormHz, mix(hz, '#ff9a50', 0.35), golden * 0.7), c * 0.7);
+  amb = mix(amb, mix(mix('#8c8ca8', '#c89a80', golden * 0.4), '#4a5a58', gloom), c * 0.75);
   if (gloom > 0) amb = mix(amb, '#3a4a4c', gloom * 0.5 * (1 - night));
   if (fog > 0) { hz = mix(hz, mix('#c8ccd2', '#2a2e38', night), fog * 0.8); top = mix(top, mix('#b0b8c4', '#1a1e28', night), fog * 0.6); amb = mix(amb, mix('#d8dce0', '#3a3e48', night), fog * 0.4); }
   if (heat > 0) { hz = mix(hz, '#f0d8a0', heat * 0.35 * (1 - night)); amb = mix(amb, '#fff0d0', heat * 0.2); }
-  return { e, top, hz, amb, sun, night, cover: c, sunVisible: e > -2 && c < 0.75 };
+  return { e, top, hz, amb, sun, night, cover: c, golden, sunVisible: e > -2 && c < 0.75 };
 }
 
 // ---------------------------------------------------------------- sky
@@ -70,9 +72,9 @@ export function drawSky(ctx, W, HZ, L, t, sunX) {
 // ---------------------------------------------------------------- cloud palettes
 export function cloudPalette(L) {
   const lit = mix(mix('#ffffff', L.sun, 0.45), L.top, L.night * 0.85);
-  const mid = mix(mix('#c8cfda', L.hz, 0.35), '#1a2030', L.night * 0.85);
-  const dark = mix(mix('#4c525e', L.top, 0.1), '#06080e', L.night * 0.9);
-  const base = mix('#23272f', '#04060a', L.night * 0.8);
+  const mid = mix(mix('#c4c2da', L.hz, 0.35), '#1c1a30', L.night * 0.85);
+  const dark = mix(mix('#48465e', L.top, 0.1), '#07060e', L.night * 0.9);
+  const base = mix('#24223a', '#05040a', L.night * 0.8);
   return { lit, mid, dark, base, key: lit + mid + dark };
 }
 

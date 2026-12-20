@@ -22,11 +22,11 @@ import { TYPES } from '../weather/engine.js';
 
 const FLOOR = 196, CEIL = 12, BAY_W = 196, GH = 240, ZOOM = 1.5; // interior is drawn at 1.5x pixel zoom
 // wall / floor palettes per garage level
-const STYLE = [ // industrial hangar kit, rougher at lower levels
-  { roof: '#262a30', wall: '#8b9299', wall2: '#7b8289', rib: '#9aa1a8', wains: '#5d636a', stripe: 'hazard', floor: '#6e7176', floor2: '#55585d', steel: '#3c434c', steelHi: '#6e7782', amb: '#b9b5ae', pool: 0.2, lamps: 210 },
-  { roof: '#2a2f36', wall: '#a9b0b8', wall2: '#99a0a8', rib: '#b9c0c7', wains: '#636a72', stripe: 'hazard', floor: '#767b81', floor2: '#5b6066', steel: '#3e4650', steelHi: '#737d89', amb: '#d6d9de', pool: 0.24, lamps: 160 },
-  { roof: '#2c3138', wall: '#c2c9d0', wall2: '#b3bac2', rib: '#d2d8de', wains: '#6c737b', stripe: 'blue', floor: '#80868d', floor2: '#5e646b', steel: '#414953', steelHi: '#7b8591', amb: '#e2e5ea', pool: 0.2, lamps: 130 },
-  { roof: '#2c3138', wall: '#c9cfd6', wall2: '#b9c0c7', rib: '#d9dee3', wains: '#6e757d', stripe: 'blue', floor: '#868c93', floor2: '#60666d', steel: '#424a54', steelHi: '#7f8995', amb: '#e6e9ee', pool: 0.2, lamps: 118 },
+const STYLE = [ // industrial hangar kit: dark, moody, lit by pendant lamps; rougher at lower levels
+  { roof: '#1c1f24', wall: '#4a4f56', wall2: '#41464d', rib: '#575d65', wains: '#33373d', stripe: 'hazard', floor: '#3e4146', floor2: '#2e3135', steel: '#30353c', steelHi: '#545b65', amb: '#86847e', pool: 0.3, lamps: 210 },
+  { roof: '#1c2026', wall: '#464d58', wall2: '#3e4550', rib: '#545c68', wains: '#30353d', stripe: 'hazard', floor: '#383c42', floor2: '#2a2d32', steel: '#2c4a72', steelHi: '#4d72a4', amb: '#8e8e94', pool: 0.32, lamps: 160 },
+  { roof: '#191c22', wall: '#3e4652', wall2: '#363e4a', rib: '#4c5562', wains: '#2a3038', stripe: 'blue', floor: '#303439', floor2: '#24272c', steel: '#28508a', steelHi: '#4a7cc0', amb: '#96969e', pool: 0.36, lamps: 130 },
+  { roof: '#181b20', wall: '#3a424e', wall2: '#333a46', rib: '#48515e', wains: '#282d35', stripe: 'blue', floor: '#2c3035', floor2: '#212429', steel: '#2a56a0', steelHi: '#5088d0', amb: '#9a9aa2', pool: 0.38, lamps: 118 },
 ];
 
 function layout(level) {
@@ -83,6 +83,9 @@ function buildBackground(level) {
   const cols = []; for (let cx = baysX0; cx <= baysX1 + 1; cx += BAY_W) cols.push(cx);
   for (let cx = baysX1 + 160; cx < W - 20; cx += 190) cols.push(cx);
   if (level <= 2) for (let k = 0; k < cols.length - 1; k++) { const a = cols[k] + 6, b2 = cols[k + 1] - 6; if (b2 - a > 250) continue; line(x, a, wTop + 4, b2, wBot - 8, mix(S.wall2, '#000000', 0.3)); line(x, b2, wTop + 4, a, wBot - 8, mix(S.wall2, '#000000', 0.3)); }
+  // company sign over the bays
+  const signX = level >= 3 ? (baysX0 + baysX1) / 2 : baysX0 + 150;
+  companySign(x, signX, TRUSS_Y + (level >= 3 ? 10 : 14), level);
   for (const cx of cols) { R(x, cx - 5, TRUSS_Y, 10, FLOOR - TRUSS_Y, S.steel); R(x, cx - 2, TRUSS_Y, 4, FLOOR - TRUSS_Y, mix(S.steel, '#000000', 0.25)); V(x, cx - 5, TRUSS_Y, FLOOR - TRUSS_Y, S.steelHi); R(x, cx - 7, FLOOR - 4, 14, 4, mix(S.steel, '#000000', 0.3)); }
   // roll-up door
   const ex = L.stations[0];
@@ -94,9 +97,6 @@ function buildBackground(level) {
   R(x, ex.x - 14, TRUSS_Y + 2, 28, 7, '#1a6a3a'); text35(x, 'EXIT', ex.x - 7, TRUSS_Y + 3, '#eaffea');
   // flag on the wall by the door
   if (level >= 2) flag(x, ex.x + 82, TRUSS_Y + 18, level >= 3 ? 2 : 1);
-  // company sign over the bays
-  const signX = level >= 3 ? (baysX0 + baysX1) / 2 : baysX0 + 150;
-  companySign(x, signX, TRUSS_Y + (level >= 3 ? 10 : 14), level);
   // bays: lines, lifts, tool chests, wall monitors / pegboards
   for (const s of bays) {
     const bx = s.x - BAY_W / 2;
@@ -179,7 +179,10 @@ function companySign(x, cx, Y, level) {
   const tw = x.measureText('STORMFRONT').width;
   const logoW = fs * 1.1, total = logoW + 6 + tw;
   const X0 = Math.round(cx - total / 2);
-  // (no backing panel: the light wall reads as the sign board, and columns stay solid)
+  { const pw = total + (big ? 36 : 22), ph = big ? fs + 30 : fs + 12;
+    x.fillStyle = '#20242a'; x.fillRect(X0 - (pw - total) / 2 - 2, Y - 8, pw + 4, ph + 4);
+    x.fillStyle = '#d6dae0'; x.fillRect(X0 - (pw - total) / 2, Y - 6, pw, ph);
+    x.fillStyle = '#eef0f4'; x.fillRect(X0 - (pw - total) / 2, Y - 6, pw, 2); }
   // tornado swirl logo
   const lx = X0 + logoW / 2, ly = Y + fs * 0.52;
   x.strokeStyle = '#1d2533'; x.lineCap = 'round';
@@ -404,6 +407,19 @@ export const garageScene = {
     if (this.outsideRain > 0.1) { ctx.fillStyle = 'rgba(200,210,230,0.5)'; for (let i = 0; i < 30 * this.outsideRain; i++) { const rx = wx0 + 10 + (i * 37 + this.t * 60) % 100, ry = wy0 + (i * 13 + this.t * 140) % 22; ctx.fillRect(Math.round(rx), Math.round(ry), 1, 3); } }
     const comp = this.bg.L.stations.find(s => s.id === 'computer');
     this.drawScreens(ctx, comp.x - cam, W);
+    // polished floor: mirror the wall into the floor, then mirror each parked vehicle about its wheels
+    const reflA = [0.12, 0.22, 0.3, 0.34][this.level - 1];
+    ctx.save(); ctx.globalAlpha = reflA; ctx.translate(0, FLOOR * 2); ctx.scale(1, -1);
+    ctx.drawImage(this.buf, 0, FLOOR - (GH - FLOOR), W, GH - FLOOR, 0, FLOOR - (GH - FLOOR), W, GH - FLOOR); ctx.restore();
+    for (const s of this.bg.L.stations) {
+      if (s.id !== 'bay') continue;
+      const v = game.vehicles[s.bay]; if (!v) continue;
+      const spr = vehicleSprite(v), vx = s.x - cam - spr.padX - VEHICLE[v.id].len / 2;
+      if (vx > W + 20 || vx + spr.w < -20) continue;
+      const gy = FLOOR + 18 + (this.level >= 2 && s.bay === 0 ? -5 : 0);
+      ctx.save(); ctx.beginPath(); ctx.rect(0, gy, W, GH - gy); ctx.clip(); ctx.globalAlpha = reflA * 0.9; ctx.translate(0, gy * 2 + 1); ctx.scale(1, -1);
+      drawVehicle(ctx, v, vx, gy, { dir: 1, wheelAngle: 0, lift: 0 }); ctx.restore();
+    }
     // vehicles in bays
     for (const s of this.bg.L.stations) {
       if (s.id !== 'bay') continue;
@@ -425,20 +441,23 @@ export const garageScene = {
       const flick = this.level === 1 && hash1(Math.floor(this.t * 8), lx) > 0.97 ? 0.4 : 1;
       const ly = TRUSS_Y + 14;
       ctx.globalCompositeOperation = 'lighter';
-      const gr = ctx.createRadialGradient(sx, ly, 2, sx, FLOOR, 150);
-      gr.addColorStop(0, `rgba(255,244,220,${S.pool * flick})`); gr.addColorStop(1, 'rgba(255,244,220,0)');
-      ctx.fillStyle = gr; ctx.fillRect(sx - 160, ly, 320, GH - ly);
-      const fl = ctx.createRadialGradient(sx, FLOOR + 22, 2, sx, FLOOR + 22, 70); // bright spot on the floor
-      fl.addColorStop(0, `rgba(255,248,230,${S.pool * 0.6 * flick})`); fl.addColorStop(1, 'rgba(255,248,230,0)');
-      ctx.fillStyle = fl; ctx.fillRect(sx - 80, FLOOR, 160, GH - FLOOR);
+      // a cone of light down to the floor, and a bright pool where it lands
+      const cg = ctx.createLinearGradient(0, ly, 0, FLOOR + 30);
+      cg.addColorStop(0, `rgba(255,240,210,${S.pool * 0.32 * flick})`); cg.addColorStop(1, `rgba(255,240,210,${S.pool * 0.06 * flick})`);
+      ctx.fillStyle = cg; ctx.beginPath(); ctx.moveTo(sx - 8, ly + 2); ctx.lineTo(sx + 8, ly + 2); ctx.lineTo(sx + 78, FLOOR + 30); ctx.lineTo(sx - 78, FLOOR + 30); ctx.closePath(); ctx.fill();
+      const gl = ctx.createRadialGradient(sx, ly + 4, 1, sx, ly + 30, 95); // glow around the lamp
+      gl.addColorStop(0, `rgba(255,244,220,${S.pool * flick})`); gl.addColorStop(1, 'rgba(255,244,220,0)');
+      ctx.fillStyle = gl; ctx.fillRect(sx - 100, ly - 40, 200, 170);
+      ctx.save(); ctx.translate(sx, FLOOR + 26); ctx.scale(1, 0.25);
+      const fl = ctx.createRadialGradient(0, 0, 2, 0, 0, 90);
+      fl.addColorStop(0, `rgba(255,248,230,${S.pool * 0.9 * flick})`); fl.addColorStop(1, 'rgba(255,248,230,0)');
+      ctx.fillStyle = fl; ctx.fillRect(-90, -90, 180, 180); ctx.restore();
       ctx.globalCompositeOperation = 'source-over';
       V(ctx, sx, TRUSS_Y + 3, ly - TRUSS_Y - 5, '#1a1c20');
       poly(ctx, [[sx - 3, ly - 3], [sx + 3, ly - 3], [sx + 8, ly + 2], [sx - 8, ly + 2]], '#2a2e34');
       R(ctx, sx - 6, ly + 2, 12, 1, flick < 1 ? '#8a7a5a' : '#fff8e0');
     }
     ctx.restore();
-    // polished floor reflection from the field station up
-    if (this.level >= 2) { ctx.save(); ctx.globalAlpha = this.level >= 3 ? 0.18 : 0.1; ctx.translate(0, FLOOR * 2); ctx.scale(1, -1); ctx.drawImage(this.buf, 0, FLOOR - (GH - FLOOR), W, GH - FLOOR, 0, FLOOR - (GH - FLOOR), W, GH - FLOOR); ctx.restore(); }
     if (this.near) { const s = this.near; const sx = s.x - cam; ctx.fillStyle = 'rgba(90,160,255,0.7)'; ctx.fillRect(Math.round(sx - s.w / 2), FLOOR + 40, Math.round(s.w), 1); }
     out.imageSmoothingEnabled = false;
     out.drawImage(this.buf, 0, 0, W, GH, 0, 0, W * ZOOM, GH * ZOOM);

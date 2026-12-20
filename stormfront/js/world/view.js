@@ -93,6 +93,13 @@ export class WorldView {
       ctx.globalAlpha = a * 0.6; ctx.fillStyle = pal.base; ctx.fillRect(0, 0, W, Math.round(hgt * 0.25));
       ctx.globalAlpha = 1;
     }
+    // sunset light breaking under the storm base, low on the horizon
+    if (L.golden > 0.05 && p.cover > 0.2) {
+      const a = L.golden * clamp(p.cover * 1.4, 0, 1) * 0.55;
+      const g = ctx.createLinearGradient(0, HZ - 70, 0, HZ + 4);
+      g.addColorStop(0, 'rgba(255,120,60,0)'); g.addColorStop(0.7, `rgba(255,140,70,${a})`); g.addColorStop(1, `rgba(255,190,110,${a * 1.2})`);
+      ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = g; ctx.fillRect(0, HZ - 70, W, 76); ctx.restore();
+    }
     // tornadoes of storms we are underneath (no storm sprite drawn): hang them from the deck
     for (const o of storms) {
       const s = o.s;
@@ -130,6 +137,27 @@ export class WorldView {
     }
     // debris on the road
     for (const db of (p.debris || [])) extra.push({ d: 0.5, draw: g => { const sx = cam.sx + (db.x - cam.x) * 20; if (sx < -20 || sx > W + 20) return; drawDebris(g, sx, ROAD_Y, db); } });
+    // wet road: the surface mirrors the sky about the horizon, rippled; vehicles mirror about their wheels
+    const wetA = clamp((p.wet || 0) * 0.75, 0, 0.6);
+    if (wetA > 0.03) {
+      const ry0 = Math.round(depthY(ROAD.far)), ry1 = Math.round(depthY(ROAD.near));
+      const src = ctx.canvas;
+      extra.push({ d: ROAD.far - 0.01, draw: g => {
+        g.save(); g.globalAlpha = wetA;
+        for (let y = ry0; y < ry1; y++) {
+          const sy = Math.round(HZ - 3 - (y - ry0) * 1.25); if (sy < 0) continue; // horizon band, stretched (glossy look)
+          const wob = Math.round(Math.sin(y * 1.7 + t * 3) * (1 + (y - ry0) * 0.03));
+          g.drawImage(src, 0, sy, W, 1, wob, y, W, 1);
+        }
+        g.restore();
+      } });
+      extra.push({ d: 0.01, draw: g => {
+        g.save(); g.beginPath(); g.rect(0, ROAD_Y, W, ry1 - ROAD_Y); g.clip();
+        g.globalAlpha = wetA * 0.7; g.translate(0, 2 * ROAD_Y + 1); g.scale(1, -1);
+        for (const v of (p.vehicles || [])) { const spr = vehicleSprite(v.rec); const sx = cam.sx + (v.x - cam.x) * 20 - spr.padX - spr.def.len / 2; drawVehicle(g, v.rec, sx, ROAD_Y, v.st); }
+        g.restore();
+      } });
+    }
     // player vehicle and other road actors at depth 0
     extra.push({ d: 0, draw: g => { for (const v of (p.vehicles || [])) { const spr = vehicleSprite(v.rec); const sx = cam.sx + (v.x - cam.x) * 20 - spr.padX - spr.def.len / 2; v._sx = sx; drawVehicle(g, v.rec, sx, ROAD_Y, v.st); } } });
     for (const pr of (p.probes || [])) extra.push({ d: -1.5, draw: g => { const sx = cam.sx + (pr.x - cam.x) * 20 * depthS(-1.5); R(g, sx - 4, depthY(-1.5) - 6, 9, 6, '#c8a020'); R(g, sx - 3, depthY(-1.5) - 8, 7, 2, '#5a5a5a'); R(g, sx, depthY(-1.5) - 12, 1, 4, '#9aa0a8'); if ((t * 2 | 0) % 2) emis.push(['dot', sx, depthY(-1.5) - 12, '#ff3a2a']); } });

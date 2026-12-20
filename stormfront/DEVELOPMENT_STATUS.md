@@ -96,6 +96,9 @@ Key scale rules:
     driving, and the national radar at national zoom and zoomed in on an outbreak.
   * World map with a simulated hurricane in the Gulf, and region cards.
   * All earlier flows were re-run (screens, storms, six regions, vehicle art).
+* v0.9.4: menu (desktop and phone), a dusk storm with a wet road, rain, night, garage levels
+  1–4 and the radar (regional and national, desktop and phone) were checked visually. All
+  flows were re-run with no console errors.
 * Not yet checked: real live-data endpoints. They are blocked in the build sandbox and are
   fetched from the player's browser at runtime.
 
@@ -111,6 +114,27 @@ Key scale rules:
 * The radar loop in live mode depends on IEM availability.
 
 ## Changelog
+
+* v0.9.4 — second pass against the new menu, gameplay, garage and radar reference shots:
+  * Menu: a dusk storm sky with a warm glow under the cloud base and lightning off to the
+    right. The road is replaced by a pasture with a close ranch fence. New funnel-shaped
+    logo icon.
+  * Gameplay:
+    * Storm decks are blue-violet, with a sunset glow under them at golden hour.
+    * Wet roads mirror the horizon glow with a slight ripple, and vehicles reflect in
+      puddles.
+    * Tree belts line the horizon in the flatter regions.
+  * Garage:
+    * Dark slate walls, blue steel at levels 2–4, and a dark polished floor that mirrors
+      the walls and the parked vehicles.
+    * Soft pendant lamp light with bright pools on the floor.
+    * A light sign board for STORMFRONT RESEARCH & DEVELOPMENT.
+  * Radar:
+    * Opens zoomed on the chase area, with the nearest significant storm selected and its
+      card showing.
+    * Slim vertical dBZ and snow colour scales on the left.
+    * Tornado icon beside tornado threats.
+    * Phone layout no longer overlaps the Close button.
 
 * v0.9.3 — restyle to match the reference mockup:
   * Menu: a still sunset scene with a windmill, a red barn, a ranch fence and a tornado.

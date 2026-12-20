@@ -130,6 +130,26 @@ export class World {
         }
       }
     }
+    // belts of trees along the horizon (shelterbelts, woodlots, river timber)
+    if (B.far !== 'mountains' && B.far !== 'mesa') {
+      const d = 420, s = depthS(d) * 20, gy = HZ + 1;
+      const base = mix(mix(B.hills, '#1c3422', 0.55), hcol, 0.3), dk = mix(base, '#0a120c', 0.25), lt = mix(base, L.sun === '#000000' ? base : L.sun, 0.12);
+      const pines = this.bid === 'plains' || this.bid === 'lakes';
+      for (let x = 0; x < W; x++) {
+        const X = cam.x + (x - cam.sx) / s;
+        const belt = fbm1(X / 900 + 13, 3);
+        if (belt < 0.47) continue;
+        const m = clamp((belt - 0.47) * 8, 0, 1);
+        const cell = Math.floor(X / 10), f = X / 10 - cell, hs = hash1(cell, 77);
+        let h;
+        if (pines && hs > 0.78) h = (10 + 8 * hash1(cell, 5)) * (1 - Math.abs(2 * f - 1)) + 3;
+        else h = (5 + 6 * hs) * Math.sqrt(Math.max(0, 1 - (2 * f - 1) ** 2)) + 3 + 2 * fbm1(X / 40, 2);
+        h = Math.round(h * m * s * 0.9);
+        if (h < 1) continue;
+        R(ctx, x, gy - h, 1, h, (cell & 1) ? base : dk);
+        R(ctx, x, gy - h, 1, 1, lt);
+      }
+    }
     // distant water band (lake / gulf / ocean)
     if (B.far === 'lake' || B.far === 'coast') {
       const y0 = Math.round(depthY(1200)), y1 = Math.round(depthY(9000));

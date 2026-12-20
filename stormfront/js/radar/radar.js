@@ -78,6 +78,16 @@ class RadarScreen {
     this.view = new View(W, H);
     this.resize();
     if (focus) this.focusOn(focus.lat, focus.lon, focus.zoom || 6);
+    else if (!historic && player) {
+      // open on the chase area: the player and the nearest significant storm, with its card up
+      const pp = player();
+      if (pp && pp.lat != null) {
+        const near = (engine.systems || []).filter(s => !TYPES[s.type].noRadar && s.intensity > 0.35)
+          .map(s => [s, haversine(pp.lat, pp.lon, s.lat, s.lon)]).sort((a, b) => a[1] - b[1])[0];
+        if (near && near[1] < 380) { this.focusOn((pp.lat + near[0].lat) / 2, (pp.lon + near[0].lon) / 2, near[1] > 220 ? 5.6 : 6); this.selected = { id: near[0].id }; this.buildSide(); }
+        else this.focusOn(pp.lat, pp.lon, 5.6);
+      }
+    }
     this.handle = { root: this.root, close: () => this.close() };
     stack.push(this.handle);
     audio.ui('open'); audio.radarSweep();
@@ -167,11 +177,15 @@ class RadarScreen {
 
   buildLegend() {
     const L = this.legend;
+    L.classList.remove('vertical');
     let html = '';
     const scale = (stops, lo, hi, ticks) => `<div class="scale">${Array.from({ length: 40 }, (_, i) => { const v = lo + (hi - lo) * (i + 0.5) / 40; return `<i style="background:${colorAt(stops, v)}"></i>`; }).join('')}</div><div class="ticks">${ticks.map(t => `<span>${t}</span>`).join('')}</div>`;
     if (this.mode === 'reflectivity' || (this.mode === 'forecast' && this.source === 'sim')) {
-      html = `<div class="cond up dim" style="font-weight:700">Reflectivity (dBZ)</div>` + scale(RAIN_STOPS, 5, 75, [5, 20, 35, 50, 65, 75]) + `<div class="cond dim" style="margin-top:6px;font-size:11px">Rain: blue light → green → yellow → red → purple extreme</div>`;
-      if (this.source === 'sim') html += `<div class="cond up dim" style="font-weight:700;margin-top:6px">Snow</div>` + scale(SNOW_STOPS, 5, 45, [5, 15, 25, 35, 45]);
+      // slim vertical colour bar (strongest at the top), snow beside it in simulated mode
+      const vbar = (stops, lo, hi, ticks, label) => `<div class="vcol"><div class="vlab">${label}</div><div class="vwrap"><div class="vscale" style="background:linear-gradient(0deg,${Array.from({ length: 16 }, (_, i) => colorAt(stops, lo + (hi - lo) * i / 15)).join(',')})"></div><div class="vticks">${ticks.slice().reverse().map(t => `<span>${t}</span>`).join('')}</div></div></div>`;
+      L.classList.add('vertical');
+      L.innerHTML = `<div class="vrow">${vbar(RAIN_STOPS, 5, 75, [5, 20, 35, 50, 65, 75], 'dBZ')}${this.source === 'sim' ? vbar(SNOW_STOPS, 5, 45, [5, 15, 25, 35, 45], 'Snow') : ''}</div>${this.source === 'sim' ? '' : `<div class="vnote">${this.sourceNote()}</div>`}`;
+      return;
     } else if (this.mode === 'velocity') {
       html = `<div class="cond up dim" style="font-weight:700">Radial velocity (kt)</div><div class="scale">${Array.from({ length: 40 }, (_, i) => { const v = -64 + 128 * (i + 0.5) / 40; const c = velColor(v); return `<i style="background:rgb(${c.map(Math.round)})"></i>`; }).join('')}</div><div class="ticks"><span>-64 toward</span><span>0</span><span>away +64</span></div>`;
     } else if (this.mode === 'satellite') {
@@ -280,7 +294,7 @@ class RadarScreen {
         <span>Stage</span><b style="text-transform:capitalize">${s.stage}</b>
         <span>Top</span><b>${fmtAlt(stormTop(s))}</b>
         <span>Moving</span><b>${compass(s.dir)} ${fmtSpeed(s.speed)}</b>
-        <span>Threat</span><b class="threat">${th.label}</b>
+        <span>Threat</span><b class="threat" style="display:flex;align-items:center;gap:5px">${th.label}${/tornado/i.test(th.label) ? ICON.tornado.replace('<svg', '<svg width="16" height="16"') : ''}</b>
         ${s.tornado ? `<span>Tornado</span><b class="red">EF${s.tornado.ef} · ~${fmtWind(TOR_WIND[s.tornado.ef])}</b>` : ''}
         ${torP}
         <span>Location</span><b>${pointInState(s.lat, s.lon) || 'Offshore'}</b>
