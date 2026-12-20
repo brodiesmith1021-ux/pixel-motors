@@ -332,17 +332,40 @@ export class WeatherEngine {
     if (s.tornado) {
       const T = s.tornado;
       T.age += dt;
+      if (T.pot == null) { T.pot = T.ef; T.cyc = 0.8; T.cycT = 0.8; T.cycAt = 0; T.wind = TOR_WIND[T.ef] * T.strength; T.maxEf = T.ef; }
       const [lat, lon] = this.frameToLL(s, T.u, T.v);
       T.lat = lat; T.lon = lon;
       // slight left turn late in life ("occlusion")
       if (T.age > T.life * 0.6) { T.v += dt * 0.08; T.u -= dt * 0.05; }
-      const track = this.tracks.find(k => k.id === T.trackId);
-      if (track && (T.age - (T._lastPt || 0)) >= 1) { track.pts.push([+lat.toFixed(4), +lon.toFixed(4)]); T._lastPt = T.age; }
-      // intensity envelope across tornado life
+      // Intensity is not a fixed curve: the vortex goes through cycles as the parent
+      // mesocyclone tightens and loosens, so the rating can rise and fall during its life.
       const f = T.age / T.life;
-      T.strength = f < 0.2 ? f / 0.2 : f > 0.8 ? (1 - f) / 0.2 : 1;
+      const env = smooth01(f / 0.12) * (f > 0.82 ? smooth01((1 - f) / 0.18) : 1); // spin-up / rope-out
+      if (T.age >= T.cycAt) { T.cycT = clamp(0.45 + r() * 0.75 + (T.cycT < 0.6 ? 0.15 : 0), 0.35, 1.18); T.cycAt = T.age + range(r, 2.5, 7); }
+      T.cyc += (T.cycT - T.cyc) * Math.min(1, dt * 0.35) + (r() - 0.5) * 0.03 * Math.sqrt(dt);
+      T.cyc = clamp(T.cyc, 0.3, 1.2);
+      const storm = clamp(0.55 + 0.6 * (s.intensity - 0.6), 0.5, 1.05);
+      const peak = TOR_PEAK[T.pot];
+      T.wind = env * (60 + (peak - 60) * T.cyc * storm);
+      T.strength = clamp(T.wind / Math.max(80, TOR_WIND[T.pot]), 0, 1.15);
+      const ef = efFromWind(T.wind);
+      if (T.age > 1 && ef !== T.ef && Math.abs(T.wind - EF_EDGE[Math.max(ef, T.ef)]) > 4) {
+        T.trend = ef > T.ef ? 1 : -1; T.trendAt = T.age;
+        if (ef >= 2 && ef > T.maxEf) this.events.push({ t: this.time, msg: `Tornado with cell ${cellName(s)} intensifying — now EF${ef}`, sys: s.id, tor: true });
+        T.ef = ef; T.maxEf = Math.max(T.maxEf, ef);
+      } else if (T.trendAt != null && T.age - T.trendAt > 3) T.trend = 0;
+      // width follows strength; rope-out narrows it sharply
+      T.rope = f > 0.8 ? smooth01((f - 0.8) / 0.2) : (T.strength < 0.3 ? 0.5 : 0);
+      const wTarget = (0.08 + T.pot * 0.2) * (0.35 + 0.75 * clamp(T.strength, 0, 1.1)) * (1 - T.rope * 0.85);
+      T.width += (wTarget - T.width) * Math.min(1, dt * 0.5);
+      const track = this.tracks.find(k => k.id === T.trackId);
+      if (track) {
+        track.ef = Math.max(track.ef, T.ef); track.w = Math.max(track.w || 0, T.width);
+        if ((T.age - (T._lastPt || 0)) >= 1) { track.pts.push([+lat.toFixed(4), +lon.toFixed(4), T.ef]); T._lastPt = T.age; }
+      }
       if (T.age >= T.life || s.stage === 'dissipating' && s.intensity < 0.4) {
-        if (track) { track.t1 = this.time; }
+        if (track) { track.t1 = this.time; track.pts.push([+lat.toFixed(4), +lon.toFixed(4), T.ef]); }
+        this.events.push({ t: this.time, msg: `Tornado with cell ${cellName(s)} has lifted (peak EF${T.maxEf})`, sys: s.id });
         s.tornado = null; s.cooldown = range(r, 25, 80);
       }
       return;
@@ -354,10 +377,10 @@ export class WeatherEngine {
       const pot = s.torPot;
       const ef = weighted(r, [[0, 40 - pot * 8], [1, 30], [2, 14 + pot * 4], [3, 8 + pot * 4], [4, 3 + pot * 3], [5, 0.6 + pot * 1.2]]);
       const life = range(r, 5, 14) + ef * range(r, 5, 12);
-      const T = { ef, age: 0, life, u: -0.45 * s.radius, v: -0.4 * s.radius, strength: 0, width: 0.15 + ef * 0.25, trackId: 'T' + s.id + '-' + (s.torCount + 1) };
+      const T = { ef: 0, pot: ef, maxEf: 0, age: 0, life, u: -0.45 * s.radius, v: -0.4 * s.radius, strength: 0, wind: 0, cyc: 0.75, cycT: 0.75, cycAt: 0, trend: 0, rope: 0, width: 0.05, trackId: 'T' + s.id + '-' + (s.torCount + 1) };
       [T.lat, T.lon] = this.frameToLL(s, T.u, T.v);
       s.tornado = T; s.torCount++;
-      this.tracks.push({ id: T.trackId, ef, pts: [[+T.lat.toFixed(4), +T.lon.toFixed(4)]], t0: this.time, t1: null, sys: s.id, surveyed: false });
+      this.tracks.push({ id: T.trackId, ef: 0, w: 0.05, pts: [[+T.lat.toFixed(4), +T.lon.toFixed(4), 0]], t0: this.time, t1: null, sys: s.id, surveyed: false });
       this.events.push({ t: this.time, msg: `Tornado reported with storm cell ${cellName(s)}`, sys: s.id, tor: true });
     }
   }
@@ -522,8 +545,8 @@ export class WeatherEngine {
         we += -my / rr * vt; wn += mx / rr * vt;
         if (s.tornado) {
           const tx = (lon - s.tornado.lon) * 111.2 * Math.cos(lat * DEG), ty = (lat - s.tornado.lat) * 111.2;
-          const tr = Math.hypot(tx, ty) + 0.01, rc = 0.6 + s.tornado.ef * 0.15;
-          const vmax = TOR_WIND[s.tornado.ef] * 0.447 * s.tornado.strength;
+          const tr = Math.hypot(tx, ty) + 0.01, rc = Math.max(0.25, (s.tornado.width || 0.3) * 0.5 + 0.2);
+          const vmax = (s.tornado.wind ?? TOR_WIND[s.tornado.ef] * s.tornado.strength) * 0.447;
           const tv = vmax * (tr < rc ? tr / rc : Math.pow(rc / tr, 1.1));
           we += -ty / tr * tv; wn += tx / tr * tv;
         }
@@ -644,6 +667,10 @@ export class WeatherEngine {
 }
 
 export const TOR_WIND = [75, 100, 125, 150, 185, 220]; // representative mph per EF rating
+export const TOR_PEAK = [84, 108, 133, 162, 196, 232]; // strongest gust a tornado of each potential reaches
+const EF_EDGE = [65, 86, 111, 136, 166, 201]; // Enhanced Fujita lower bounds (3-second gust, mph)
+export function efFromWind(mph) { let e = 0; for (let i = 1; i < 6; i++) if (mph >= EF_EDGE[i]) e = i; return e; }
+function smooth01(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
 export function cellName(s) {
   if (s.name) return (s.type === 'hurricane' ? 'Hurricane ' : 'Tropical Storm ') + s.name;
   const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ';

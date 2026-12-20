@@ -312,114 +312,405 @@ export function overcast(pal, rough = 0.5) {
 }
 
 // ---------------------------------------------------------------- tornado
-// x: ground contact (screen), topY: cloud base, groundY: ground line, s: pixel scale factor
-export function drawTornado(ctx, x, topY, groundY, s, T, t, pal, flash = 0) {
-  const ef = T.ef, str = clamp(T.strength, 0, 1);
+// Soft horizontal profile used to paint one row of a funnel or rain veil: a rounded
+// column, lit on the left (backlit gap behind it), shaded on the right, feathered edges.
+const stripCache = new Map();
+function profileStrip(core, lite, shade, soft, alpha = 1) {
+  const key = core + lite + shade + soft + alpha;
+  let c = stripCache.get(key);
+  if (c) return c;
+  const [cv, x] = canvas(48, 1), img = x.createImageData(48, 1);
+  const A = rgb(core), B = rgb(lite), C = rgb(shade);
+  for (let i = 0; i < 48; i++) {
+    const u = (i + 0.5) / 24 - 1, au = Math.abs(u);
+    const a = clamp((1 - au) / soft, 0, 1);
+    const k = u < 0 ? clamp(-u * 1.2 - 0.25, 0, 1) * 0.8 : 0, d = u > 0 ? clamp(u * 1.1 - 0.1, 0, 1) * 0.9 : 0;
+    for (let ch = 0; ch < 3; ch++) img.data[i * 4 + ch] = A[ch] + (B[ch] - A[ch]) * k + (C[ch] - A[ch]) * d;
+    img.data[i * 4 + 3] = Math.round(255 * alpha * a * a * (3 - 2 * a));
+  }
+  x.putImageData(img, 0, 0);
+  stripCache.set(key, cv); if (stripCache.size > 64) stripCache.delete(stripCache.keys().next().value);
+  return cv;
+}
+function softBlob(ctx, x, y, rx, ry, col, a0, a1 = 0) {
+  if (rx < 1 || ry < 0.5) return;
+  ctx.save(); ctx.translate(x, y); ctx.scale(1, ry / rx);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+  g.addColorStop(0, rgba(col, a0)); g.addColorStop(0.55, rgba(col, a0 * 0.75 + a1 * 0.25)); g.addColorStop(1, rgba(col, a1));
+  ctx.fillStyle = g; ctx.fillRect(-rx, -rx, rx * 2, rx * 2); ctx.restore();
+}
+
+// Rain-wrapped tornado with a churning debris cloud, after a real wedge photographed under a
+// supercell: dark funnel, feathered rain-veiled edges, helical striations, lofted debris.
+// x: ground contact (screen), topY: cloud base, groundY: ground line, s: pixel scale factor.
+// opts.wall draws the lowered wall cloud it hangs from; opts.light (0-1) is daylight.
+export function drawTornado(ctx, x, topY, groundY, s, T, t, pal, flash = 0, opts = {}) {
+  const str = clamp(T.strength, 0, 1.15);
   if (str <= 0.02) return;
-  const shapeW = ef >= 4 ? 'wedge' : ef >= 2 ? 'cone' : 'rope';
   const H0 = groundY - topY;
   if (H0 < 4) return;
-  const topW = (26 + ef * 9) * s, botW = (shapeW === 'wedge' ? 22 + ef * 10 : shapeW === 'cone' ? 4 + ef * 2 : 2) * s;
-  const condense = clamp(str * 1.25, 0, 1); // how far the condensation funnel reaches down
-  const body = mix(pal.dark, pal.base, 0.35), shadow = mix(pal.base, '#000000', 0.25), lite = mix(pal.dark, pal.mid, 0.55);
+  const ef = T.ef, wKm = T.width ?? (0.15 + ef * 0.25);
+  const rope = clamp(T.rope ?? (ef <= 1 ? 0.5 : 0), 0, 1);
+  const wedge = clamp((wKm - 0.25) / 0.8, 0, 1) * (1 - rope);
+  const light = opts.light ?? 1;
+  const topW = (22 + 62 * wedge + 12 * clamp(wKm, 0, 1)) * s * (1 - rope * 0.5);
+  const botW = Math.max(1.5 * s, topW * lerp(0.07, 0.58, wedge) * (0.6 + 0.4 * clamp(str, 0, 1)) * (1 - rope * 0.6));
+  const condense = clamp(0.25 + str * 0.95 - rope * 0.15, 0.2, 1); // condensation funnel reach
   const reachY = topY + H0 * condense;
-  const lean = Math.sin(T.age * 0.3 + 1);
-  for (let y = Math.floor(topY); y < groundY; y++) {
-    const f = (y - topY) / H0;
-    const wob = Math.sin(t * 2.2 + f * 5 + T.age) * (shapeW === 'rope' ? 14 : 4) * s * f + Math.sin(t * 5 + f * 13) * s;
-    const bend = (shapeW === 'rope' ? 26 : 8) * s * (f * f - f) * lean; // gentle S-curve
-    const w = Math.max(1, lerp(topW, botW, Math.pow(f, shapeW === 'wedge' ? 0.8 : 0.42)));
-    const cx = x + wob + bend;
-    if (y > reachY) { // dusty debris whirl below the visible funnel
-      ctx.globalAlpha = 0.5 * str; R(ctx, cx - w * 0.5, y, Math.max(1, w), 1, '#5a4c3e'); ctx.globalAlpha = 1; continue;
-    }
-    R(ctx, cx - w / 2, y, w, 1, body);
-    R(ctx, cx + w * 0.18, y, Math.max(1, w * 0.32), 1, shadow); // shaded side
-    R(ctx, cx - w / 2, y, Math.max(1, w * 0.14), 1, lite); // lit edge
-    const ph = ((y * 0.5 - t * 40) % 9 + 9) % 9; // rotating striations
-    if (ph < 1.2 && w > 3) R(ctx, cx - w * 0.3 + ((y * 5) % Math.max(1, Math.round(w * 0.5))), y, Math.max(1, w * 0.2), 1, lite);
+  // colours: dark blue-grey funnel, a little lighter than the base; silhouetted by lightning
+  const sil = clamp(flash * 1.6, 0, 0.85);
+  const core = mix(mix(pal.dark, pal.base, 0.75), '#0c0c14', 0.15 + sil * 0.8);
+  const lite = mix(mix(pal.dark, pal.mid, 0.38 * light + 0.1), '#14141e', sil);
+  const shade = mix(pal.base, '#06060a', 0.35 + sil * 0.5);
+  const veilC = mix(mix(pal.dark, pal.mid, 0.35), '#2a2a36', sil);
+  const dust = mix(mix('#3e3832', pal.base, 0.4), '#101014', sil);
+  const lean = Math.sin(T.age * 0.3 + 1), wrap = clamp(0.35 + wedge * 0.55 + (opts.rain || 0) * 0.3, 0, 0.9);
+  const cxAt = f => x + Math.sin(t * 1.6 + f * 4.5 + T.age) * (3 + rope * 12) * s * f + Math.sin(t * 4 + f * 11) * 0.6 * s * (1 - wedge * 0.7)
+    + (8 + rope * 30) * s * (f * f - f) * lean;
+  const wAt = f => {
+    const base = botW + (topW - botW) * Math.pow(1 - f, lerp(2.4, 1.5, wedge)); // concave flare into the base
+    return Math.max(1, base * (1 + (texNoise(f * 40, t * 1.5 + 7) - 0.5) * 0.14)); // ragged, rain-torn edges
+  };
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  // backlit gap behind and beside the tornado (bright sky under the base), daylight only
+  if (light > 0.1 && opts.backlight !== false) {
+    ctx.globalCompositeOperation = 'screen';
+    const bl = opts.backlight === 'soft' ? 0.5 : 1;
+    softBlob(ctx, x, groundY - H0 * 0.38, topW * 1.3 + 40 * s, H0 * 0.62 + 6 * s, '#a8a4b0', 0.42 * light * bl, 0); // rain-lit veil behind the funnel
+    softBlob(ctx, x + (botW * 0.5 + 40 * s), groundY - H0 * 0.16, H0 * 0.7 + 34 * s, H0 * 0.3 + 8 * s, '#d0c8bc', 0.38 * light * bl, 0); // bright gap under the base
+    ctx.globalCompositeOperation = 'source-over';
   }
-  // ground debris cloud: dithered, swirling, darker at the core
-  const dc = (14 + ef * 12) * s * str;
-  for (let i = 0; i < 70; i++) {
-    const a = t * 3.2 + i * 0.9, rr = dc * (0.15 + ((i * 37) % 100) / 100);
-    const dx = Math.cos(a) * rr * 1.2, dy = -Math.abs(Math.sin(a * 0.7 + i)) * rr * 0.75;
-    const sz = Math.max(1, Math.round((2 + (i % 3)) * s));
-    ctx.globalAlpha = (0.35 + 0.4 * (1 - rr / dc)) * str;
-    R(ctx, x + dx, groundY + dy - 1, sz, sz, i % 4 === 0 ? '#2e2620' : i % 2 ? '#6a5a48' : '#4a3e32');
+  const veil = profileStrip(veilC, veilC, shade, 0.9, 1);
+  const body = profileStrip(core, lite, shade, lerp(0.3, 0.45, wedge), 1);
+  const faint = profileStrip(dust, dust, shade, 0.9, 1);
+  const y0 = Math.floor(topY), y1 = Math.ceil(groundY);
+  // rain wrapping: a wider translucent veil, thicker toward the ground on the rain side
+  for (let y = y0; y < y1; y++) {
+    const f = (y - topY) / H0, w = wAt(f), cx = cxAt(f);
+    const vw = w * (1.35 + wrap * 0.9) + 10 * s * wrap;
+    ctx.globalAlpha = wrap * 0.32 * (0.6 + 0.4 * f) * smooth01(f / 0.1);
+    ctx.drawImage(veil, cx - vw * 0.5 + w * 0.12 * wrap, y, vw, 1);
+  }
+  // funnel body
+  for (let y = y0; y < y1; y++) {
+    const f = (y - topY) / H0, w = wAt(f), cx = cxAt(f);
+    if (y > reachY) { // vortex below the visible funnel: thin dust whirl
+      ctx.globalAlpha = 0.28 * clamp(str, 0, 1) * (0.5 + 0.5 * (y - reachY) / Math.max(1, y1 - reachY));
+      ctx.drawImage(faint, cx - w * 0.5, y, w, 1);
+      continue;
+    }
+    const tip = clamp((reachY - y) / (H0 * 0.12 + 2), 0, 1); // the condensation tip tapers and fades
+    ctx.globalAlpha = (0.97 - f * 0.12) * (0.35 + 0.65 * tip) * (opts.wall ? 0.3 + 0.7 * smooth01(f / 0.07) : 1);
+    const ww = w * (0.55 + 0.45 * tip);
+    ctx.drawImage(body, cx - ww * 0.5, y, ww, 1);
+  }
+  // helical striations sliding across the face: the visible sign of rotation
+  const n = Math.max(3, Math.round(topW / (5 * s)));
+  const spin = 2.2 + 5 * (1 - wedge);
+  for (let y = y0; y < Math.min(y1, reachY); y += 1) {
+    const f = (y - topY) / H0, w = wAt(f), cx = cxAt(f);
+    if (w < 3) continue;
+    for (let k = 0; k < n; k++) {
+      const hk = hashF(k * 5.3 + 2);
+      const ang = -t * spin * (0.8 + hk * 0.4) + k * TAU / n + hk * 1.7 + (y - topY) / (6 * s + 2) * (0.6 + hk * 0.6);
+      const c = Math.cos(ang); if (c < 0.15) continue; // only the near face
+      const u = Math.sin(ang);
+      ctx.globalAlpha = 0.13 * c * (1 - Math.abs(u)) * (0.4 + texNoise(k * 9 + y * 0.05, y * 0.11) * 0.9);
+      ctx.fillStyle = k % 2 ? lite : shade;
+      ctx.fillRect(cx + u * w * 0.42 - s * 0.6, y, Math.max(1, w * 0.06 + s * 0.4), 1);
+    }
+  }
+  // churning debris cloud at the base
+  ctx.globalAlpha = 1;
+  const gx = cxAt(1), str1 = clamp(str, 0, 1);
+  const dr = (botW * 0.65 + (14 + ef * 6) * s) * (0.45 + 0.55 * str1);
+  if (dr > 2) {
+    for (let i = 0; i < 6; i++) {
+      const a = t * 0.9 + i * 1.7, ox = Math.cos(a) * dr * 0.35, oy = Math.abs(Math.sin(a * 0.8 + i)) * dr * 0.18;
+      softBlob(ctx, gx + ox, groundY - dr * 0.3 - oy * 1.6, dr * (0.5 + (i % 3) * 0.16), dr * 0.42, i % 2 ? dust : mix(dust, veilC, 0.5), 0.5 * str1, 0);
+    }
+    softBlob(ctx, gx, groundY - dr * 0.75, dr * 0.55, dr * 0.6, mix(dust, veilC, 0.4), 0.35 * str1, 0); // sheath climbing the funnel
+    softBlob(ctx, gx, groundY - 1, dr * 1.3, dr * 0.2, mix(dust, '#000000', 0.3), 0.55 * str1, 0);
+  }
+  // debris specks: orbiting, lofted up the funnel, flung outward
+  ctx.globalAlpha = 1;
+  const np = Math.round((50 + ef * 45) * clamp(str, 0.25, 1) * Math.min(1.6, s));
+  for (let i = 0; i < np; i++) {
+    const h1 = hashF(i * 3.1), h2 = hashF(i * 7.7 + 1), h3 = hashF(i * 1.3 + 5), h4 = hashF(i * 9.1 + 2);
+    const life = (t * (0.18 + h4 * 0.25) + h3) % 1; // each speck rises, then is flung out and falls
+    const lofted = h2 > 0.82;
+    const hy = lofted ? life * H0 * (0.35 + h1 * 0.4) : Math.sin(life * Math.PI) * dr * (0.6 + h1 * 1.2);
+    const fH = clamp(1 - hy / H0, 0, 1);
+    const rad = lofted ? wAt(fH) * (0.55 + h4 * 0.5) + life * 14 * s : dr * (0.35 + h1 * 0.9) + life * dr * 0.5;
+    const ang = t * (3.2 / (0.6 + h1)) + h3 * TAU;
+    const front = Math.sin(ang);
+    const px = (lofted ? cxAt(fH) : gx) + Math.cos(ang) * rad, py = groundY - hy - front * rad * 0.12;
+    const sz = Math.max(1, Math.round((h4 > 0.85 ? 2 : 1) * Math.min(2, s)));
+    ctx.globalAlpha = clamp((front > 0 ? 0.85 : 0.4) * str1 * (lofted ? 1 - life * 0.6 : 1), 0, 1);
+    ctx.fillStyle = h4 > 0.6 ? '#141210' : h4 > 0.3 ? '#2c2620' : '#3e362e';
+    ctx.fillRect(Math.round(px), Math.round(py), sz, h4 > 0.93 ? 1 : sz);
   }
   ctx.globalAlpha = 1;
-  void flash;
+  if (opts.wall) drawWallCloud(ctx, cxAt(0), topY, topW, s, t, pal, flash);
+  ctx.restore();
+}
+const shaftCache = new Map();
+function shaftSprite(col) { // 2D-feathered precipitation shaft with vertical streaks
+  let c = shaftCache.get(col); if (c) return c;
+  const [cv, x] = canvas(32, 64), img = x.createImageData(32, 64), C = rgb(col);
+  for (let yy = 0; yy < 64; yy++) for (let xx = 0; xx < 32; xx++) {
+    const u = Math.abs(xx - 15.5) / 16, h = Math.max(0, 1 - u * u * 1.6) ** 1.5, v = yy / 63;
+    const streak = 0.65 + 0.35 * texNoise(xx * 1.7, yy * 0.08);
+    const a = h * streak * (0.9 - v * 0.55) * Math.min(1, yy / 4);
+    const o = (yy * 32 + xx) * 4; img.data[o] = C[0]; img.data[o + 1] = C[1]; img.data[o + 2] = C[2]; img.data[o + 3] = Math.round(clamp(a, 0, 1) * 200);
+  }
+  x.putImageData(img, 0, 0); shaftCache.set(col, cv); if (shaftCache.size > 24) shaftCache.delete(shaftCache.keys().next().value);
+  return cv;
+}
+function smooth01(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function hashF(n) { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); }
+
+// Lowered, rotating wall cloud under the updraft base; the tornado descends from it.
+export function drawWallCloud(ctx, x, y, topW, s, t, pal, flash = 0) {
+  const w = topW * 1.9 + 34 * s, h = 10 * s + topW * 0.22;
+  const c = mix(pal.base, '#0a0a12', 0.2 + clamp(flash, 0, 1) * 0.4), c2 = mix(pal.dark, pal.base, 0.6);
+  ctx.save(); ctx.imageSmoothingEnabled = true;
+  for (let i = 0; i < 7; i++) { const hx = hashF(i * 4.1 + 3); softBlob(ctx, x + (hx - 0.5) * w * 0.8, y - h * (0.2 + hashF(i * 2.7) * 0.6), w * (0.3 + hx * 0.25), h * (0.6 + hashF(i) * 0.5), i % 3 ? c : c2, 0.8, 0); }
+  // ragged, rotating lower edge: scud tags circling the funnel
+  for (let i = 0; i < 14; i++) {
+    const a = t * 0.6 + i * TAU / 14, cx = x + Math.cos(a) * w * 0.42, front = Math.sin(a);
+    const rr = (3 + hashF(i * 1.9) * 7) * s;
+    softBlob(ctx, cx, y + h * (0.05 + hashF(i * 3.7) * 0.3) + front * h * 0.2, rr * 2.2, rr * 0.8, c, 0.25 + front * 0.2, 0);
+  }
+  ctx.restore();
+}
+
+// The parent supercell seen from underneath or nearby: a broad dark updraft base with a
+// rotating striated mesocyclone, the lowered wall cloud, a clear slot carved by the rear
+// flank downdraft and the forward-flank rain and hail core alongside.
+export function drawSupercellBase(ctx, x, baseY, groundY, sc, t, pal, o = {}) {
+  const W = ctx.canvas.width, light = o.light ?? 1, flash = o.flash || 0, side = o.side || 1;
+  const rx = 150 * sc + 90, c = mix(pal.base, '#08080e', 0.25), mid = mix(pal.dark, pal.base, 0.5);
+  ctx.save(); ctx.imageSmoothingEnabled = true;
+  // forward-flank core: soft streaked rain shafts with a whiter hail core, drifting
+  const fx = x + side * (rx * 0.75), fw = rx * 0.9, hgt = groundY + 4 - baseY;
+  const rc = mix(mix(pal.mid, pal.dark, 0.55), '#ffffff', flash * 0.3);
+  const shaft = shaftSprite(rc), hshaft = shaftSprite(mix(pal.mid, '#e8ecf4', 0.6));
+  for (let i = 0; i < 7; i++) {
+    const sw = fw / 4 + (i % 3) * 10 * sc, sx = fx - fw / 2 + i * fw / 7 + Math.sin(t * 0.4 + i) * 6 * sc - sw / 2;
+    ctx.save(); ctx.globalAlpha = 0.45 + 0.25 * Math.sin(i * 2.3 + t * 0.3) ** 2;
+    ctx.translate(sx, baseY); ctx.transform(1, 0, -side * 0.12, 1, 0, 0);
+    ctx.drawImage(shaft, 0, 0, sw, hgt); ctx.restore();
+  }
+  ctx.save(); ctx.globalAlpha = 0.5 * (o.hail ?? 0.6); ctx.translate(fx - fw * 0.2, baseY); ctx.transform(1, 0, -side * 0.12, 1, 0, 0);
+  ctx.drawImage(hshaft, 0, 0, fw * 0.3, hgt); ctx.restore();
+  // clear slot: brighter sky wrapping around the back of the meso (rear flank downdraft)
+  if (light > 0.1) { ctx.globalCompositeOperation = 'screen'; softBlob(ctx, x - side * rx * 0.55, baseY + (groundY - baseY) * 0.45, rx * 0.45, (groundY - baseY) * 0.6, '#b8b6b0', 0.25 * light, 0); ctx.globalCompositeOperation = 'source-over'; }
+  // broad updraft base, darkest under the meso
+  softBlob(ctx, x + side * rx * 0.2, baseY - 22 * sc, rx * 1.3, 36 * sc + 14, c, 0.85, 0);
+  for (let i = 0; i < 9; i++) { // lumpy, turbulent underside
+    const hx = hashF(i * 3.3 + 1), hy = hashF(i * 7.1 + 4), a = t * 0.05 + i;
+    softBlob(ctx, x + (hx - 0.45) * rx * 1.6 + Math.sin(a) * 4 * sc, baseY - (4 + hy * 22) * sc, rx * (0.18 + hy * 0.2), (8 + hx * 8) * sc, i % 3 ? c : mid, 0.75, 0);
+  }
+  // faint rotating striations around the mesocyclone
+  ctx.strokeStyle = mix(pal.mid, pal.dark, 0.5); ctx.lineWidth = Math.max(1, sc * 0.8);
+  for (let b = 0; b < 3; b++) {
+    ctx.globalAlpha = 0.06 + 0.03 * Math.sin(t * 0.3 + b);
+    ctx.beginPath(); ctx.ellipse(x - side * rx * 0.05, baseY - (14 + b * 10) * sc, rx * (0.5 - b * 0.08), (6 + b * 2) * sc, 0, Math.PI * (0.15 + b * 0.05), Math.PI * (0.8 - b * 0.05)); ctx.stroke();
+  }
+  ctx.restore();
+  void W;
 }
 
 // ---------------------------------------------------------------- precipitation particles
+// Rain in three depth layers (fine distant streaks to long near ones), carried in gusting
+// sheets with drifting curtains, crown splashes and spray on the road; hail of mixed size
+// that bounces, glints and collects on the asphalt; wind-blown snow.
 export class Precip {
-  constructor() { this.drops = []; this.splash = []; this.flakes = []; this.hail = []; }
+  constructor() { this.drops = []; this.splash = []; this.flakes = []; this.hail = []; this.stones = []; this.t = 0; }
   update(dt, W, H, roadY, o) {
-    const target = Math.round(o.rain * 520), ft = Math.round(o.snow * 380), ht = Math.round(o.hail * 60);
-    while (this.drops.length < target) this.drops.push({ x: Math.random() * W, y: Math.random() * H, l: 4 + Math.random() * 7, v: 360 + Math.random() * 180, z: Math.random() });
+    this.t += dt;
+    const target = Math.round(o.rain * 760), ft = Math.round(o.snow * 380), ht = Math.round(o.hail * 70);
+    const roadTop = roadY - 28, roadBot = roadY + 24;
+    while (this.drops.length < target) this.drops.push(this.newDrop(W, H, roadTop, roadBot, true));
     if (this.drops.length > target) this.drops.length = target;
     while (this.flakes.length < ft) this.flakes.push({ x: Math.random() * W, y: Math.random() * H, v: 20 + Math.random() * 40, z: Math.random(), ph: Math.random() * 6 });
     if (this.flakes.length > ft) this.flakes.length = ft;
-    while (this.hail.length < ht) this.hail.push({ x: Math.random() * W, y: -Math.random() * H, vy: 300 + Math.random() * 200, vx: 0, b: 0 });
+    const hmax = 1 + (o.hailSize ?? o.hail) * 3;
+    while (this.hail.length < ht) this.hail.push(this.newHail(W, H, hmax, roadTop, roadBot, true));
     if (this.hail.length > ht) this.hail.length = ht;
-    const wx = o.windX; // screen-x drift (px/s)
+    const wx = o.windX, scroll = o.scroll || 0; // screen-x drift (px/s); ground scroll this frame (px)
     for (const d of this.drops) {
-      d.y += d.v * dt * (0.6 + d.z * 0.6); d.x += wx * dt * (0.5 + d.z);
-      if (d.y > H || (d.z > 0.4 && d.y > roadY + (d.z - 0.4) * 50)) {
-        if (d.z > 0.4 && o.rain > 0.2 && Math.random() < 0.6) this.splash.push({ x: d.x, y: d.y, t: 0 });
-        d.y = -10 - Math.random() * 40; d.x = Math.random() * (W + 200) - 100;
+      const sp = d.v * dt; d.y += sp; d.x += wx * dt * (0.45 + d.z * 0.8) - scroll * d.z;
+      if (d.y >= d.land) {
+        if (d.z > 0.3 && o.rain > 0.12 && Math.random() < 0.75) this.splash.push({ x: d.x, y: d.land, t: 0, k: d.z, ice: false });
+        Object.assign(d, this.newDrop(W, H, roadTop, roadBot, false));
       }
-      if (d.x < -60) d.x += W + 120; else if (d.x > W + 60) d.x -= W + 120;
+      if (d.x < -80) d.x += W + 160; else if (d.x > W + 80) d.x -= W + 160;
     }
-    for (const f of this.flakes) { f.y += f.v * dt; f.ph += dt * 2; f.x += (wx * 0.8 + Math.sin(f.ph) * 15) * dt * (0.5 + f.z); if (f.y > H) { f.y = -5; f.x = Math.random() * W; } if (f.x < -10) f.x += W + 20; else if (f.x > W + 10) f.x -= W + 20; }
-    for (const h of this.hail) { h.y += h.vy * dt; h.x += (h.vx + wx * 0.3) * dt; if (h.y > roadY + 10 && h.b < 1) { h.vy = -h.vy * 0.35; h.vx = (Math.random() - 0.5) * 80; h.b++; h.y = roadY + 10; o.onHail && o.onHail(); } else if (h.b >= 1) h.vy += 900 * dt; if (h.y > H || h.b > 1 && h.y > roadY + 30) { h.y = -10 - Math.random() * 100; h.x = Math.random() * W; h.vy = 300 + Math.random() * 200; h.vx = 0; h.b = 0; } }
-    for (const s of this.splash) s.t += dt;
-    this.splash = this.splash.filter(s => s.t < 0.12).slice(-120);
+    for (const f of this.flakes) { f.y += f.v * dt; f.ph += dt * 2; f.x += (wx * 0.8 + Math.sin(f.ph) * 15) * dt * (0.5 + f.z) - scroll * f.z; if (f.y > H) { f.y = -5; f.x = Math.random() * W; } if (f.x < -10) f.x += W + 20; else if (f.x > W + 10) f.x -= W + 20; }
+    for (const h of this.hail) {
+      h.vy += 260 * dt; h.y += h.vy * dt; h.x += (h.vx + wx * 0.25) * dt - scroll; h.spin += dt * 12;
+      if (h.vy > 0 && h.y >= h.land) {
+        if (h.b === 0) { o.onHail && o.onHail(); this.splash.push({ x: h.x, y: h.land, t: 0, k: h.sz / 3, ice: true }); }
+        if (h.b < 2 && h.sz > 1) { h.vy = -h.vy * (0.32 - h.b * 0.12); h.vx = (Math.random() - 0.5) * 70; h.b++; h.y = h.land; }
+        else { if (this.stones.length < 150) this.stones.push({ x: h.x, y: h.land, sz: h.sz, life: 14 + Math.random() * 10 }); Object.assign(h, this.newHail(W, H, hmax, roadTop, roadBot, false)); }
+      }
+      if (h.x < -20) h.x += W + 40; else if (h.x > W + 20) h.x -= W + 40;
+    }
+    for (const st of this.stones) { st.x -= scroll; st.life -= dt * (o.hail > 0.05 ? 0.4 : 1.6); }
+    this.stones = this.stones.filter(st => st.life > 0 && st.x > -10 && st.x < W + 10);
+    for (const s of this.splash) { s.t += dt; s.x -= scroll; }
+    this.splash = this.splash.filter(s => s.t < (s.ice ? 0.09 : 0.16)).slice(-220);
+  }
+  newDrop(W, H, roadTop, roadBot, anywhere) {
+    const z = Math.random();
+    // distant drops vanish into the haze above the horizon; near ones reach the road
+    const land = z < 0.3 ? 190 + Math.random() * 90 : z < 0.7 ? roadTop + Math.random() * (roadBot - roadTop) * 0.6 : roadTop + 10 + Math.random() * (H - roadTop);
+    return { x: Math.random() * (W + 160) - 80, y: anywhere ? Math.random() * land : -10 - Math.random() * 60, z, land, l: 3 + z * 13 + Math.random() * 4, v: 420 + z * 380 + Math.random() * 80 };
+  }
+  newHail(W, H, hmax, roadTop, roadBot, anywhere) {
+    const r = Math.random(), sz = Math.max(1, Math.min(4, Math.round(1 + r * r * (hmax - 1))));
+    const land = roadTop + Math.random() * (roadBot - roadTop + 20);
+    return { x: Math.random() * W, y: anywhere ? Math.random() * land : -10 - Math.random() * 120, vy: 380 + Math.random() * 160 + sz * 30, vx: 0, b: 0, sz, land, spin: Math.random() * 6 };
   }
   draw(ctx, o) {
-    const col = o.night ? 'rgba(150,170,210,0.42)' : 'rgba(205,215,230,0.5)';
-    ctx.strokeStyle = col; ctx.lineWidth = 1;
-    const sl = o.windX / 400;
-    ctx.beginPath();
-    for (const d of this.drops) { const l = d.l * (0.6 + d.z * 0.7); ctx.moveTo(Math.round(d.x), Math.round(d.y)); ctx.lineTo(Math.round(d.x + sl * l * 3), Math.round(d.y + l)); }
-    ctx.stroke();
-    ctx.fillStyle = col;
-    for (const s of this.splash) { ctx.fillRect(Math.round(s.x - 1), Math.round(s.y), 1, 1); ctx.fillRect(Math.round(s.x + 1), Math.round(s.y - 1), 1, 1); }
-    ctx.fillStyle = o.night ? '#b8c4dc' : '#f4f8ff';
+    const t = this.t, W = ctx.canvas.width, H = ctx.canvas.height;
+    const night = o.night, rain = o.rain ?? 0.5;
+    const base = night ? [150, 168, 205] : [200, 210, 226];
+    const sl = o.windX / 480;
+    // rain curtains: broad translucent sheets drifting with the wind
+    if (rain > 0.3) {
+      ctx.save();
+      const a = (rain - 0.3) * 0.15;
+      for (let i = 0; i < 5; i++) {
+        const span = W + 400, cx = ((i * 271 + t * (o.windX * 0.6 + 18 * (i % 2 ? 1 : -0.4))) % span + span) % span - 200, w = 70 + (i * 53) % 90;
+        const g = ctx.createLinearGradient(cx - w, 0, cx + w, 0);
+        const c = `rgba(${base[0]},${base[1]},${base[2]},`;
+        g.addColorStop(0, c + '0)'); g.addColorStop(0.5, c + (a * (0.6 + 0.4 * Math.sin(t * 0.7 + i) ** 2)) + ')'); g.addColorStop(1, c + '0)');
+        ctx.save(); ctx.transform(1, 0, sl * 3, 1, 0, 0); // shear so the soft edges follow the slant of the rain
+        ctx.fillStyle = g; ctx.fillRect(cx - w, 0, w * 2, H); ctx.restore();
+      }
+      ctx.restore();
+    }
+    // streaks, bucketed by depth for alpha; gust sheets thin and thicken the rain
+    const thr = clamp((1 - rain) * 0.55, 0, 0.5);
+    const layers = [[0, 0.3, 0.13], [0.3, 0.7, 0.22], [0.7, 0.93, 0.34], [0.93, 1.01, 0.45]];
+    for (const [z0, z1, a] of layers) {
+      ctx.strokeStyle = `rgba(${base[0]},${base[1]},${base[2]},${a})`; ctx.lineWidth = z0 >= 0.93 ? 1.5 : 1;
+      ctx.beginPath();
+      for (const d of this.drops) {
+        if (d.z < z0 || d.z >= z1) continue;
+        const g = 0.5 + 0.5 * Math.sin(d.x * 0.011 - t * 1.4 + Math.sin(d.x * 0.029 + t * 0.6) * 1.5);
+        if (g < thr) continue;
+        const l = d.l; ctx.moveTo(d.x, d.y); ctx.lineTo(d.x + sl * l * 3, d.y + l);
+      }
+      ctx.stroke();
+    }
+    // splashes: crown of droplets, ripple on the wet road; ice impacts glint
+    for (const s of this.splash) {
+      const f = s.t / (s.ice ? 0.09 : 0.16), x = Math.round(s.x), y = Math.round(s.y);
+      if (s.ice) { ctx.fillStyle = `rgba(255,255,255,${1 - f})`; ctx.fillRect(x - 1, y, 3, 1); ctx.fillRect(x, y - 1, 1, 3); continue; }
+      ctx.fillStyle = `rgba(${base[0]},${base[1]},${base[2]},${0.75 * (1 - f)})`;
+      const sp = 1 + Math.round(f * 2 * (0.5 + s.k)), up = Math.round(Math.sin(f * Math.PI) * 2 * (0.5 + s.k));
+      ctx.fillRect(x - sp, y - up, 1, 1); ctx.fillRect(x + sp, y - up, 1, 1);
+      if (f < 0.4) ctx.fillRect(x, y - 1 - up, 1, 1);
+      ctx.globalAlpha = 0.35 * (1 - f); ctx.fillRect(x - sp - 1, y + 1, sp * 2 + 3, 1); ctx.globalAlpha = 1;
+    }
+    // road spray and mist kicked up by heavy rain
+    if (rain > 0.35 && o.roadY) {
+      const a = (rain - 0.35) * 0.35, c = `rgba(${base[0]},${base[1]},${base[2]},`;
+      const g = ctx.createLinearGradient(0, o.roadY - 30, 0, o.roadY + 22);
+      g.addColorStop(0, c + '0)'); g.addColorStop(0.6, c + a + ')'); g.addColorStop(1, c + a * 0.4 + ')');
+      ctx.fillStyle = g; ctx.fillRect(0, o.roadY - 30, W, 52);
+    }
+    ctx.fillStyle = night ? '#b8c4dc' : '#f4f8ff';
     for (const f of this.flakes) { const sz = f.z > 0.75 ? 2 : 1; ctx.fillRect(Math.round(f.x), Math.round(f.y), sz, sz); }
-    ctx.fillStyle = '#e8f0f4';
-    for (const h of this.hail) ctx.fillRect(Math.round(h.x), Math.round(h.y), 2, 2);
+    // hailstones lying on the road, then falling and bouncing stones
+    for (const st of this.stones) { ctx.globalAlpha = clamp(st.life / 4, 0, 0.9); stone(ctx, st.x, st.y, Math.max(1, st.sz - 1), night, 0); }
+    ctx.globalAlpha = 1;
+    for (const h of this.hail) {
+      if (h.b === 0) { const tl = Math.round(h.vy * 0.014); ctx.fillStyle = night ? 'rgba(200,210,230,0.3)' : 'rgba(235,240,248,0.38)'; ctx.fillRect(Math.round(h.x + h.sz / 2 - 0.5), Math.round(h.y - tl), Math.max(1, h.sz - 1), tl); } // motion blur: hail falls fast
+      stone(ctx, h.x, h.y, h.sz, night, h.spin);
+    }
   }
+}
+function stone(ctx, x, y, sz, night, spin) {
+  x = Math.round(x); y = Math.round(y);
+  const hi = night ? '#d6deec' : '#ffffff', mid = night ? '#a8b4c8' : '#dfe8f0', lo = night ? '#5e6a80' : '#8e9aac';
+  if (sz <= 1) { ctx.fillStyle = hi; ctx.fillRect(x, y, 1, 1); return; }
+  if (sz === 2) { ctx.fillStyle = mid; ctx.fillRect(x, y, 2, 2); ctx.fillStyle = hi; ctx.fillRect(x, y, 1, 1); return; }
+  ctx.fillStyle = mid; ctx.fillRect(x + 1, y, sz - 2, sz); ctx.fillRect(x, y + 1, sz, sz - 2);
+  ctx.fillStyle = lo; ctx.fillRect(x + sz - 1, y + 1, 1, sz - 2); ctx.fillRect(x + 1, y + sz - 1, sz - 2, 1);
+  ctx.fillStyle = hi; ctx.fillRect(x + 1, y + 1, 1, 1);
+  if (Math.sin(spin) > 0.7) ctx.fillRect(x + 1, y + 1, sz - 2, 1); // glint as it tumbles
 }
 
 // ---------------------------------------------------------------- lightning
-export function makeBolt(x0, y0, x1, y1, seed) {
+// Fractal channel by midpoint displacement with forked, tapering branches. Segments are
+// [x0, y0, x1, y1, width, depth].
+export function makeBolt(x0, y0, x1, y1, seed, opts = {}) {
   const r = mulberry(seed);
   const segs = [];
-  const walk = (ax, ay, bx, by, depth, wid) => {
-    const n = Math.max(4, Math.round(Math.hypot(bx - ax, by - ay) / 9));
-    let px = ax, py = ay;
-    for (let i = 1; i <= n; i++) {
-      const t = i / n;
-      const nx = lerp(ax, bx, t) + (i < n ? (r() - 0.5) * 18 * (1 - depth * 0.3) : 0), ny = lerp(ay, by, t) + (i < n ? (r() - 0.5) * 4 : 0);
-      segs.push([px, py, nx, ny, wid]);
-      if (depth < 2 && r() < 0.18) walk(nx, ny, nx + (r() - 0.5) * 80, ny + 20 + r() * 50, depth + 1, Math.max(1, wid - 1));
-      px = nx; py = ny;
+  const channel = (ax, ay, bx, by, depth, wid) => {
+    let pts = [[ax, ay], [bx, by]];
+    let disp = Math.hypot(bx - ax, by - ay) * (opts.flat ? 0.12 : 0.22);
+    while (pts.length < 96) {
+      const np = [pts[0]];
+      for (let i = 1; i < pts.length; i++) {
+        const [px, py] = pts[i - 1], [qx, qy] = pts[i], len = Math.hypot(qx - px, qy - py);
+        if (len < 3) { np.push(pts[i]); continue; }
+        const nx = -(qy - py) / len, ny = (qx - px) / len, o = (r() - 0.5) * disp;
+        np.push([(px + qx) / 2 + nx * o, (py + qy) / 2 + ny * o], pts[i]);
+      }
+      if (np.length === pts.length) break;
+      pts = np; disp *= 0.56;
+    }
+    for (let i = 1; i < pts.length; i++) {
+      segs.push([pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], wid, depth]);
+      if (depth < 3 && i < pts.length * 0.8 && r() < (depth ? 0.05 : 0.085)) {
+        const rest = Math.hypot(bx - pts[i][0], by - pts[i][1]);
+        const ang = Math.atan2(by - ay, bx - ax) + (r() < 0.5 ? -1 : 1) * (0.35 + r() * 0.7);
+        const L = rest * (0.18 + r() * 0.35) / (depth + 1);
+        channel(pts[i][0], pts[i][1], pts[i][0] + Math.cos(ang) * L, pts[i][1] + Math.sin(ang) * L, depth + 1, Math.max(0.6, wid * 0.55));
+      }
     }
   };
-  walk(x0, y0, x1, y1, 0, 2);
+  channel(x0, y0, x1, y1, 0, opts.flat ? 1.2 : 2);
   return segs;
 }
+// a: brightness of the channel (return strokes reach 1); the faint branches fade first
 export function drawBolt(ctx, segs, a) {
+  if (a <= 0.01) return;
   ctx.save();
+  ctx.lineCap = 'round';
   ctx.globalCompositeOperation = 'lighter';
-  ctx.strokeStyle = `rgba(150,170,255,${0.35 * a})`; ctx.lineWidth = 5; ctx.beginPath();
-  for (const [x0, y0, x1, y1] of segs) { ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); }
-  ctx.stroke();
+  const pass = (lw, col, alpha, maxDepth) => {
+    ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.globalAlpha = alpha; ctx.beginPath();
+    for (const [x0, y0, x1, y1, , d] of segs) if (d <= maxDepth) { ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); }
+    ctx.stroke();
+  };
+  pass(9, '#5a64c8', 0.1 * a, 0);
+  pass(4, '#8c9aff', 0.25 * a, 1);
+  ctx.globalCompositeOperation = 'source-over';
+  for (let depth = 3; depth >= 0; depth--) {
+    const da = a * (depth === 0 ? 1 : depth === 1 ? 0.7 : 0.45) * (a > 0.5 ? 1 : depth ? 0.5 : 1);
+    ctx.strokeStyle = depth ? '#d8dcff' : '#ffffff'; ctx.globalAlpha = clamp(da, 0, 1); ctx.lineWidth = depth ? 1 : a > 0.6 ? 2 : 1.3;
+    ctx.beginPath();
+    for (const [x0, y0, x1, y1, , d] of segs) if (d === depth) { ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); }
+    ctx.stroke();
+  }
   ctx.restore();
-  for (const [x0, y0, x1, y1, w] of segs) { ctx.globalAlpha = a; line(ctx, x0, y0, x1, y1, '#f4f6ff'); if (w > 1) line(ctx, x0 + 1, y0, x1 + 1, y1, '#dfe6ff'); }
-  ctx.globalAlpha = 1;
+}
+// the cloud lit from inside around a discharge
+export function drawBoltGlow(ctx, x, y, r, a) {
+  if (a <= 0.01) return;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  ctx.translate(x, y); ctx.scale(1, 0.5);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+  g.addColorStop(0, `rgba(200,200,255,${0.5 * a})`); g.addColorStop(0.4, `rgba(150,140,230,${0.22 * a})`); g.addColorStop(1, 'rgba(120,110,200,0)');
+  ctx.fillStyle = g; ctx.fillRect(-r, -r, r * 2, r * 2); ctx.restore();
 }
 
 // ---------------------------------------------------------------- radar thumbnail scene
@@ -437,7 +728,7 @@ export function renderStormThumb(cv, s) {
     x.drawImage(sp.rain, dx, dy, sp.w * k, sp.h * k);
     x.drawImage(sp.cv, dx, dy, sp.w * k, sp.h * k);
     x.imageSmoothingEnabled = false;
-    if (s.tornado) drawTornado(x, dx + sp.wallX * k, HZ - 2 - (sp.base - sp.base) * k - 14 * k * 2 + 2, HZ + 2, k * 1.4, { ...s.tornado, strength: 1 }, 1, pal);
+    if (s.tornado) drawTornado(x, dx + sp.wallX * k, HZ - 28 * k, HZ + 2, k * 1.4, { ...s.tornado, strength: Math.max(0.6, s.tornado.strength) }, 1, pal, 0, { light: 0.8 });
   } else {
     const oc = overcast(pal, 0.7);
     x.drawImage(oc, 0, 0, W, Hh * 0.6);

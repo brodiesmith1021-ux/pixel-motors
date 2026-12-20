@@ -73,7 +73,7 @@ export class HUD {
         <div class="big" style="color:${TYPES[n.s.type].color}">${esc(stormTitle(n.s))}</div>
         <div class="row"><span class="dim">${intensityLabel(n.s)}</span><span>${fmtDist(n.km)} ${n.dirTxt}</span></div>
         <div class="row"><span class="dim">Threat</span><span class="threat">${th.label}</span></div>
-        ${n.s.tornado ? `<div class="row"><span class="red" style="font-weight:700">TORNADO EF${n.s.tornado.ef}</span><span>${fmtDist(n.torKm)}</span></div>` : ''}`;
+        ${n.s.tornado ? `<div class="row"><span class="red" style="font-weight:700">TORNADO EF${n.s.tornado.ef}${n.s.tornado.trend > 0 ? " ▲" : n.s.tornado.trend < 0 ? " ▼" : ""}</span><span>${fmtDist(n.torKm)}</span></div>` : ''}`;
       this.storm.style.display = '';
     } else { this.storm.innerHTML = `<div class="h">${ICON.radar.replace('<svg', '<svg width="14" height="14"')} Nearest storm</div><div class="dim">No storms within ${fmtDist(250)}. Check the radar (M).</div>`; }
     const o = activeObjective();

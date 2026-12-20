@@ -15,7 +15,7 @@ import { audio } from '../audio/audio.js';
 import { routePoint } from '../world/route.js';
 import { painted, MENU_ART, fitRect } from '../render/scene-art.js';
 
-export const VERSION = 'v0.9.5';
+export const VERSION = 'v0.9.6';
 
 // A fixed, hand-tuned storm for the title scene (not part of any save).
 const DEMO = { id: 90001, seed: 4242, type: 'supercell', intensity: 0.96, stage: 'mature', radius: 18, dir: 60, tornado: { ef: 3, strength: 1, age: 4 } };

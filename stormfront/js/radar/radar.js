@@ -63,6 +63,7 @@ export function openRadar(opts) {
   return r;
 }
 
+const TAU_R = Math.PI * 2;
 class RadarScreen {
   constructor({ engine, player, onTravel, onClose, focus, mode, historic }) {
     this.engine = engine; this.player = player; this.onTravel = onTravel; this.onClose = onClose;
@@ -295,7 +296,7 @@ class RadarScreen {
         <span>Top</span><b>${fmtAlt(stormTop(s))}</b>
         <span>Moving</span><b>${compass(s.dir)} ${fmtSpeed(s.speed)}</b>
         <span>Threat</span><b class="threat" style="display:flex;align-items:center;gap:5px">${th.label}${/tornado/i.test(th.label) ? ICON.tornado.replace('<svg', '<svg width="16" height="16"') : ''}</b>
-        ${s.tornado ? `<span>Tornado</span><b class="red">EF${s.tornado.ef} · ~${fmtWind(TOR_WIND[s.tornado.ef])}</b>` : ''}
+        ${s.tornado ? `<span>Tornado</span><b class="red">EF${s.tornado.ef}${s.tornado.trend > 0 ? ' ▲ strengthening' : s.tornado.trend < 0 ? ' ▼ weakening' : ''} · ~${fmtWind(s.tornado.wind ?? TOR_WIND[s.tornado.ef])}</b>` : ''}
         ${torP}
         <span>Location</span><b>${pointInState(s.lat, s.lon) || 'Offshore'}</b>
         ${d != null ? `<span>From you</span><b>${fmtDist(d)} ${compass(bearing(p.lat, p.lon, s.lat, s.lon))}</b>` : ''}
@@ -738,11 +739,56 @@ class RadarScreen {
       ctx.setLineDash(unl ? [] : [4, 4]); ctx.lineWidth = unl ? 1.6 : 1.1; ctx.strokeStyle = unl ? 'rgba(90,160,240,0.6)' : 'rgba(150,160,180,0.3)'; ctx.stroke(); ctx.setLineDash([]);
       if (z > 4.6) { const [la, lo] = R.route[0]; const [x, y] = v.toScreen(la, lo); ctx.font = '700 11px Barlow Condensed'; ctx.fillStyle = unl ? 'rgba(120,190,255,0.95)' : 'rgba(150,160,180,0.7)'; ctx.textAlign = 'left'; ctx.fillText(R.highway, x + 6, y - 6); }
     }
-    // tornado damage tracks
+    // tornado paths: a glowing red line along the damage track, ending in a ring at the
+    // tornado (active) or where it lifted (past tracks, dimmer)
     if (sim || this.source === 'live') for (const k of E.tracks) {
-      if (k.pts.length < 2) continue;
-      ctx.beginPath(); k.pts.forEach(([la, lo], i) => { const [x, y] = v.toScreen(la, lo); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-      ctx.strokeStyle = k.t1 ? 'rgba(200,200,210,0.6)' : 'rgba(255,80,60,0.9)'; ctx.lineWidth = 1.5 + k.ef * 0.6; ctx.stroke();
+      if (!k.pts.length) continue;
+      const live = !k.t1, pts = k.pts.map(([la, lo, ef]) => [...v.toScreen(la, lo), ef ?? k.ef]);
+      const age = live ? 0 : clamp((E.time - k.t1) / 240, 0, 1);
+      const a = live ? 1 : 0.75 - age * 0.4;
+      const kpx = 1 / v.kmPerPx(pts.length ? k.pts[0][0] : 35);
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (pts.length > 1) {
+        const path = () => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); };
+        ctx.globalCompositeOperation = 'lighter';
+        path(); ctx.strokeStyle = `rgba(255,40,30,${0.16 * a})`; ctx.lineWidth = 12; ctx.stroke();
+        path(); ctx.strokeStyle = `rgba(255,50,40,${0.3 * a})`; ctx.lineWidth = 6; ctx.stroke();
+        ctx.globalCompositeOperation = 'source-over';
+        // core line, thicker where the tornado was stronger
+        for (let i = 1; i < pts.length; i++) {
+          const ef = pts[i][2];
+          ctx.strokeStyle = `rgba(255,${70 - ef * 8},${55 - ef * 8},${0.95 * a})`; ctx.lineWidth = 1.6 + ef * 0.5 + Math.min(3, (k.w || 0.2) * kpx * 0.5);
+          ctx.beginPath(); ctx.moveTo(pts[i - 1][0], pts[i - 1][1]); ctx.lineTo(pts[i][0], pts[i][1]); ctx.stroke();
+        }
+      }
+      // ring at the head of the path
+      let [hx, hy] = pts[pts.length - 1];
+      const sys = live && E.systems.find(s => s.tornado && s.tornado.trackId === k.id);
+      if (sys) [hx, hy] = v.toScreen(sys.tornado.lat, sys.tornado.lon);
+      const T = sys && sys.tornado;
+      const rr = Math.max(live ? 12 : 6, (T ? T.width : k.w || 0.2) * kpx * 0.5 + (live ? 8 : 3));
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(hx, hy, 0, hx, hy, rr * 2.2);
+      g.addColorStop(0, `rgba(255,60,40,${0.45 * a})`); g.addColorStop(0.5, `rgba(255,30,20,${0.18 * a})`); g.addColorStop(1, 'rgba(255,20,10,0)');
+      ctx.fillStyle = g; ctx.fillRect(hx - rr * 2.2, hy - rr * 2.2, rr * 4.4, rr * 4.4);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = `rgba(255,40,30,${live ? 0.18 : 0.1})`; ctx.beginPath(); ctx.arc(hx, hy, rr, 0, TAU_R); ctx.fill();
+      ctx.strokeStyle = `rgba(255,70,55,${a})`; ctx.lineWidth = live ? 2.6 : 1.6;
+      ctx.beginPath(); ctx.arc(hx, hy, rr, 0, TAU_R); ctx.stroke();
+      if (live) {
+        const pr = rr + 3 + ((this.pulse * 14) % 10); // expanding pulse
+        ctx.strokeStyle = `rgba(255,80,60,${0.6 * (1 - ((this.pulse * 14) % 10) / 10)})`; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(hx, hy, pr, 0, TAU_R); ctx.stroke();
+        ctx.fillStyle = '#ff3a2a'; ctx.beginPath(); ctx.arc(hx, hy, 2.2, 0, TAU_R); ctx.fill();
+      }
+      if (z > 5.2 || (live && z > 3.6)) {
+        ctx.font = '700 11px Barlow Condensed'; ctx.textAlign = 'left'; ctx.fillStyle = `rgba(255,140,120,${a})`;
+        const lenKm = k.pts.reduce((acc, q, i) => i ? acc + haversine(k.pts[i - 1][0], k.pts[i - 1][1], q[0], q[1]) : 0, 0);
+        const lbl = live && T ? `TORNADO EF${T.ef}${T.trend > 0 ? ' ▲' : T.trend < 0 ? ' ▼' : ''} · ${fmtDist(lenKm)} path` : `EF${k.ef} path · ${fmtDist(lenKm)}`;
+        if (live) { ctx.font = '800 12px Barlow Condensed'; ctx.fillStyle = '#ff6a5a'; }
+        ctx.fillText(lbl, hx + rr + 6, hy + 4);
+      }
+      ctx.restore();
     }
     // lightning
     if (sim && this.mode === 'reflectivity' && z > 4.6) {
@@ -844,13 +890,6 @@ class RadarScreen {
         for (const a of [0, Math.PI]) { ctx.beginPath(); ctx.arc(0, 0, 11, a, a + 1.4); ctx.stroke(); }
         ctx.restore();
         if (z > 3.2) { ctx.font = '700 13px Barlow Condensed'; ctx.fillStyle = '#fff'; ctx.fillText((s.type === 'hurricane' ? `${s.cat} · ` : 'TS · ') + s.name.toUpperCase(), x + 15, y + 4); }
-      }
-      if (s.tornado) {
-        const [tx, ty] = v.toScreen(s.tornado.lat, s.tornado.lon);
-        const pul = 1 + 0.25 * Math.sin(this.pulse * 6);
-        ctx.fillStyle = '#ff2a2a'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(tx - 7 * pul, ty - 8 * pul); ctx.lineTo(tx + 7 * pul, ty - 8 * pul); ctx.lineTo(tx, ty + 6 * pul); ctx.closePath(); ctx.fill(); ctx.stroke();
-        if (z > 3.6) { ctx.font = '800 12px Barlow Condensed'; ctx.fillStyle = '#ff6a5a'; ctx.fillText(`TOR EF${s.tornado.ef}`, tx + 10, ty - 6); }
       }
       if (s.type === 'supercell' && hasResearch('structure2') && z > 5.5 && sim) {
         const [ma, mo] = E.frameToLL(s, -0.35 * s.radius, -0.32 * s.radius); const [hx, hy] = v.toScreen(ma, mo);

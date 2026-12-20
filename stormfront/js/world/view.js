@@ -2,7 +2,7 @@
 // emissive lights -> precipitation -> lightning flashes. Shared by the drive scene and the
 // animated main menu.
 import { World, HZ, H, ROAD_Y, depthY, depthS, ROAD } from './world.js';
-import { lighting, drawSky, cloudPalette, cumulus, stormSprite, overcast, drawTornado, Precip, makeBolt, drawBolt } from './sky.js';
+import { lighting, drawSky, cloudPalette, cumulus, stormSprite, overcast, drawTornado, drawSupercellBase, Precip, makeBolt, drawBolt, drawBoltGlow } from './sky.js';
 import { drawVehicle, drawVehicleEmissive, vehicleSprite } from '../render/vehicles.js';
 import { prop } from './props.js';
 import { canvas, R, ellipse } from '../render/pix.js';
@@ -34,10 +34,24 @@ export class WorldView {
   }
   // A lightning strike seen from the road
   strike(sx, groundY, topY, distKm, seed, cg = true) {
-    const vis = distKm < 70;
-    if (vis && cg) this.bolts.push({ segs: makeBolt(sx, topY, sx + (hash1(seed) - 0.5) * 60, groundY, seed), life: 0.22, t: 0 });
-    this.flash = Math.max(this.flash, clamp(1.1 / (1 + distKm / 6), 0.06, 0.9) * (cg ? 1 : 0.55));
+    const vis = distKm < 70, r = (k) => hash1(seed * 13 + k);
+    // a flash is several return strokes down the same channel, tens of milliseconds apart
+    const strokes = [0]; let tt = 0;
+    const n = cg ? 1 + (r(1) > 0.35) + (r(2) > 0.65) + (r(3) > 0.88) : 1 + (r(1) > 0.5);
+    for (let i = 1; i < n; i++) { tt += 0.045 + r(10 + i) * 0.08; strokes.push(tt); }
+    const far = clamp(distKm / 40, 0, 1);
+    let segs = null;
+    if (vis && cg) segs = makeBolt(sx, topY, sx + (r(4) - 0.5) * 90, groundY, seed);
+    else if (vis && distKm < 45 && r(5) < 0.55) { const y = topY - 4 - r(6) * 10, L = 90 + r(7) * 160; segs = makeBolt(sx - L / 2, y, sx + L / 2, y + (r(8) - 0.5) * 16, seed, { flat: true }); } // anvil crawler
+    this.bolts.push({ segs, t: 0, strokes, life: tt + (cg ? 0.5 : 0.35), x: sx, top: topY, far, cg, fired: 0, peak: clamp(1.1 / (1 + distKm / 6), 0.06, 0.9) * (cg ? 1 : 0.55) });
     audio.thunder(distKm, cg ? 1 : 0.6);
+  }
+  boltLevel(b) { // channel brightness: sharp return strokes, a dim continuing current, afterglow
+    let a = 0;
+    for (const s of b.strokes) { const d = b.t - s; if (d < 0) continue; a = Math.max(a, d < 0.014 ? 1 : 0.18 + 0.82 * Math.exp(-(d - 0.014) * 38)); }
+    const last = b.strokes[b.strokes.length - 1];
+    if (b.t > last + 0.06) a = Math.min(a, 0.22 * Math.exp(-(b.t - last - 0.06) * 7));
+    return a;
   }
 
   render(ctx, W, p) {
@@ -88,7 +102,7 @@ export class WorldView {
       // tornado hanging from this storm's wall cloud
       if (s.tornado && o.torScr && o.torScr.mode === 'sky') {
         const tx = lerp(o.wallX, o.torScr.x, 0.3);
-        drawTornado(ctx, tx, o.baseY + 4 * k, o.scr.ground, k * 1.3, s.tornado, t, pal, this.flash);
+        drawTornado(ctx, tx, o.baseY + 4 * k, o.scr.ground, k * 1.3, s.tornado, t, pal, this.flash, { light: 1 - L.night, rain: p.rain, backlight: k > 0.5 });
         o.torDrawn = true;
       }
     }
@@ -114,25 +128,32 @@ export class WorldView {
     // tornadoes of storms we are underneath (no storm sprite drawn): hang them from the deck
     for (const o of storms) {
       const s = o.s;
-      if (!s.tornado || !o.torScr || o.torScr.mode !== 'sky' || o.torDrawn) continue;
+      if (!s.tornado || !o.torScr || o.torDrawn) continue;
+      if (o.torScr.mode === 'world') { // close by: we are under the updraft base; the funnel itself is drawn in the world
+        const k = depthS(o.torScr.d), sx = cam.sx + (o.torScr.X - cam.x) * 20 * k;
+        const topY = p.backdrop ? 100 : p.cover > 0.25 ? lerp(70, 150, p.cover) * 0.82 : Math.min(o.baseY ?? 60, 70);
+        drawSupercellBase(ctx, sx, topY, depthY(o.torScr.d), clamp(k * 2.4, 0.8, 2.2), t, pal, { light: 1 - L.night, flash: this.flash, side: o.flip ? -1 : 1, hail: s.intensity });
+        continue;
+      }
       const km = o.torScr.km, sc = p.backdrop ? clamp(9 / (km + 2), 0.7, 2.4) : clamp(6 / (km + 1.5), 0.35, 2.2);
       const gy = HZ + 2 + 26 / (km + 2);
       let topY = p.cover > 0.25 ? lerp(70, 150, p.cover) * 0.82 : gy - 120 * sc;
       if (p.backdrop) topY = 104; // hang from the painted cloud base
-      if (o.torScr.x > -80 && o.torScr.x < W + 80) {
-        drawTornado(ctx, o.torScr.x, topY, gy, sc, s.tornado, t, pal, this.flash);
-        if (p.backdrop) { // soft lowered cloud base so the funnel grows out of the painted deck
-          const x = o.torScr.x, rx = 46 * sc + 24, ry = 12 * sc + 8;
-          ctx.save(); ctx.translate(x, topY + 2); ctx.scale(1, ry / rx);
-          const g = ctx.createRadialGradient(0, 0, rx * 0.15, 0, 0, rx);
-          const c = mix('#3a3650', '#0c0c16', L.night);
-          g.addColorStop(0, rgba(c, 0.96)); g.addColorStop(0.55, rgba(c, 0.8)); g.addColorStop(1, rgba(c, 0));
-          ctx.fillStyle = g; ctx.fillRect(-rx, -rx, rx * 2, rx * 2); ctx.restore();
-        }
+      if (o.torScr.x > -200 && o.torScr.x < W + 200) {
+        // the parent supercell: updraft base, rotating meso, clear slot and forward-flank core
+        const side = o.flip ? -1 : 1;
+        drawSupercellBase(ctx, o.torScr.x, topY, gy, clamp(sc, 0.6, 1.8), t, pal, { light: 1 - L.night, flash: this.flash, side, hail: s.intensity });
+        drawTornado(ctx, o.torScr.x, topY, gy, sc, s.tornado, t, pal, this.flash, { light: 1 - L.night, rain: p.rain, wall: true });
       }
     }
     // lightning bolts behind the world
-    for (const b of this.bolts) { b.t += p.dt; drawBolt(ctx, b.segs, b.t < 0.05 ? 1 : b.t < 0.1 ? 0.4 : b.t < 0.15 ? 0.9 : 0.3); }
+    for (const b of this.bolts) {
+      b.t += p.dt;
+      while (b.fired < b.strokes.length && b.t >= b.strokes[b.fired]) { this.flash = Math.max(this.flash, b.peak * (b.fired ? 0.8 : 1)); b.fired++; }
+      const a = this.boltLevel(b) * (1 - b.far * 0.5);
+      drawBoltGlow(ctx, b.x, b.top, (b.cg ? 70 : 110) * (1 - b.far * 0.5), a * (b.segs ? 0.8 : 1));
+      if (b.segs) drawBolt(ctx, b.segs, a);
+    }
     this.bolts = this.bolts.filter(b => b.t < b.life);
 
     // ---------- world canvas
@@ -158,12 +179,12 @@ export class WorldView {
       const d = o.torScr.d;
       extra.push({ d, draw: g => {
         const k = depthS(d), gy = depthY(d), sx = cam.sx + (o.torScr.X - cam.x) * 20 * k;
-        const topY = Math.min(o.baseY ?? 60, 70);
-        drawTornado(g, sx, topY, gy, clamp(k * 3.2, 0.5, 3.4), s.tornado, t, pal, this.flash);
+        const topY = p.backdrop ? 100 : p.cover > 0.25 ? lerp(70, 150, p.cover) * 0.82 : Math.min(o.baseY ?? 60, 70);
+        drawTornado(g, sx, topY, gy, clamp(k * 3.2, 0.5, 3.4), s.tornado, t, pal, this.flash, { light: 1 - L.night, rain: p.rain, wall: true, backlight: 'soft' });
       } });
     }
     // debris on the road
-    for (const db of (p.debris || [])) extra.push({ d: 0.5, draw: g => { const sx = cam.sx + (db.x - cam.x) * 20; if (sx < -20 || sx > W + 20) return; drawDebris(g, sx, ROAD_Y, db); } });
+    for (const db of (p.debris || [])) extra.push({ d: (db.dy || 0) > 5 ? -0.6 : 0.5, draw: g => { const sx = cam.sx + (db.x - cam.x) * 20; if (sx < -20 || sx > W + 20) return; drawDebris(g, sx, ROAD_Y, db); } });
     // wet road: the surface mirrors the sky about the horizon, rippled; vehicles mirror about their wheels
     const wetA = clamp((p.wet || 0) * 0.75, 0, 0.6);
     if (wetA > 0.03) {
@@ -218,10 +239,11 @@ export class WorldView {
       if (lights > 0.15 && v.headlights !== false) this.headlightCone(ctx, v, lights, p.wet, p.fog);
     }
     // ---------- precipitation & atmosphere
-    this.precip.update(p.dt, W, H, ROAD_Y, { rain: p.rain, snow: p.snow, hail: p.hail, windX: p.windX || 0, onHail: p.onHail });
-    this.precip.draw(ctx, { night: L.night > 0.5, windX: p.windX || 0 });
+    const scroll = this._camX == null ? 0 : clamp((cam.x - this._camX) * 20, -40, 40); this._camX = cam.x;
+    this.precip.update(p.dt, W, H, ROAD_Y, { rain: p.rain, snow: p.snow, hail: p.hail, hailSize: p.hailSize, windX: p.windX || 0, onHail: p.onHail, scroll });
+    this.precip.draw(ctx, { night: L.night > 0.5, windX: p.windX || 0, rain: p.rain, roadY: ROAD_Y });
     if (p.fog > 0.05) { const g = ctx.createLinearGradient(0, HZ - 80, 0, H); const fc = mix('#d0d4da', '#22262e', L.night); g.addColorStop(0, rgba(fc, 0)); g.addColorStop(0.4, rgba(fc, p.fog * 0.55)); g.addColorStop(1, rgba(fc, p.fog * 0.3)); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
-    if (p.rain > 0.3 || p.snow > 0.4) { ctx.fillStyle = rgba(mix('#8a96a8', '#0a0e16', L.night), clamp((p.rain + p.snow) * 0.18, 0, 0.3)); ctx.fillRect(0, 0, W, H); }
+    if (p.rain > 0.3 || p.snow > 0.4) { ctx.fillStyle = rgba(mix('#8a96a8', '#0a0e16', L.night), clamp((p.rain * 0.6 + p.snow) * 0.16, 0, 0.24)); ctx.fillRect(0, 0, W, H); }
     if (p.debrisAir > 0) { // flying debris near a tornado
       for (let i = 0; i < 40 * p.debrisAir; i++) { const a = t * 6 + i * 1.7; const x = (i * 97 + t * 400 * (i % 2 ? 1 : -1)) % (W + 40); R(ctx, (x + W + 40) % (W + 40) - 20, (i * 53 + Math.sin(a) * 40 + t * 120) % H, 2 + i % 3, 1 + i % 2, i % 3 ? '#4a3a2a' : '#6a5a48'); }
     }
@@ -244,9 +266,18 @@ export class WorldView {
   }
 }
 function drawDebris(g, x, y, db) {
-  const c = db.kind === 'branch' ? '#4a3626' : db.kind === 'board' ? '#8a6a4a' : db.kind === 'tumbleweed' ? '#a08a5a' : '#6a6a6a';
-  if (db.kind === 'branch') { R(g, x - 10, y - 3, 20, 2, c); R(g, x - 4, y - 6, 2, 4, c); R(g, x + 3, y - 7, 2, 5, c); R(g, x - 8, y - 5, 4, 2, '#3a5a2a'); R(g, x + 4, y - 9, 5, 3, '#3a5a2a'); }
-  else if (db.kind === 'tumbleweed') { ellipse(g, x, y - 5 - Math.abs(Math.sin(db.x * 0.3)) * 4, 5, 5, c); }
-  else { R(g, x - 7, y - 2, 14, 2, c); R(g, x - 3, y - 4, 8, 2, '#5a5a5e'); }
+  y += db.dy || 0;
+  const k = 1 + (db.dy || 0) * 0.012, h = (db.seed || 0), flip = h % 2 < 1 ? 1 : -1;
+  switch (db.kind) {
+    case 'branch': R(g, x - 10 * k, y - 3, 20 * k, 2, '#4a3626'); R(g, x - 4, y - 6, 2, 4, '#4a3626'); R(g, x + 3, y - 7, 2, 5, '#4a3626'); R(g, x - 8, y - 5, 4, 2, '#3a5a2a'); R(g, x + 4, y - 9, 5, 3, '#3a5a2a'); break;
+    case 'trunk': R(g, x - 16 * k, y - 5, 32 * k, 5, '#5a4632'); R(g, x - 16 * k, y - 5, 32 * k, 1, '#8a7258'); R(g, x + flip * 14 * k, y - 7, 4, 7, '#c8b490'); R(g, x - flip * 18 * k, y - 9, 5, 4, '#3a2a1c'); break; // snapped, debarked
+    case 'tumbleweed': ellipse(g, x, y - 5 - Math.abs(Math.sin(db.x * 0.3)) * 4, 5, 5, '#a08a5a'); break;
+    case 'shingle': for (let i = 0; i < 4; i++) R(g, x - 6 + ((h * (i + 3)) % 13), y - 1 - (i % 2), 3, 1, i % 2 ? '#3a3a40' : '#56525a'); break;
+    case 'insul': for (let i = 0; i < 3; i++) R(g, x - 4 + ((h * (i + 2)) % 9), y - 2 - (i % 2), 3, 2, '#e0a0a8'); break;
+    case 'brick': for (let i = 0; i < 5; i++) R(g, x - 7 + ((h * (i + 5)) % 15), y - 2 - (i % 3), 3, 2, i % 2 ? '#8a3a2a' : '#6a2e22'); R(g, x - 5, y - 1, 10, 1, '#7a7470'); break;
+    case 'sheet': g.save(); g.translate(x, y - 2); g.rotate(flip * 0.18); R(g, -9, -2, 18, 3, '#8a9096'); for (let i = -8; i < 9; i += 3) R(g, i, -2, 1, 3, '#a8b0b6'); g.restore(); break; // bent roofing tin
+    case 'roof': R(g, x - 13, y - 5, 26, 4, '#4a4248'); for (let i = -12; i < 13; i += 4) R(g, x + i, y - 5, 2, 1, '#5e565c'); R(g, x - 13, y - 1, 26, 1, '#8a6a4a'); R(g, x + flip * 9, y - 8, 2, 4, '#8a6a4a'); break; // roof section with rafters
+    default: R(g, x - 7, y - 2, 14, 2, '#8a6a4a'); R(g, x - 3, y - 4, 8, 2, '#6a5038'); if (h % 3 < 1) R(g, x + 3, y - 3, 1, 1, '#c8c8cc'); // board with a nail
+  }
 }
 export { HZ, H, ROAD_Y, GEO_SCALE, TYPES };

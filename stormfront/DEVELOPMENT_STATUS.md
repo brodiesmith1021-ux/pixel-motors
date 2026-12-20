@@ -99,6 +99,10 @@ Key scale rules:
 * v0.9.4: menu (desktop and phone), a dusk storm with a wet road, rain, night, garage levels
   1–4 and the radar (regional and national, desktop and phone) were checked visually. All
   flows were re-run with no console errors.
+* v0.9.6: tornadoes at far, mid and close range, a roping-out tornado, night, a lightning
+  strike, a hail core, a tornado damage swath across the road, and the radar tornado path
+  were checked in both painted and drawn modes. 1,800 simulated tornado-minutes were run to
+  check that ratings rise and fall. All earlier flows were re-run with no console errors.
 * Not yet checked: real live-data endpoints. They are blocked in the build sandbox and are
   fetched from the player's browser at runtime.
 
@@ -116,6 +120,61 @@ Key scale rules:
 * The radar loop in live mode depends on IEM availability.
 
 ## Changelog
+
+* v0.9.6 — tornadoes, damage and storm weather made more realistic:
+  * Tornado look:
+    * A dark, rain-wrapped funnel with feathered edges, a concave flare into the cloud base
+      and helical striations that slide across it as it turns.
+    * The shape follows the vortex: wedges when wide, cones when moderate, and a thin
+      snaking rope as it dies.
+    * A billowing debris cloud sits at the base. Debris specks orbit the funnel, are lofted
+      up it and are flung out.
+    * The sky behind it is backlit, so the funnel stands out as a silhouette. Lightning
+      silhouettes it further.
+  * The parent supercell is always drawn with a tornado:
+    * A broad updraft base, a lowered rotating wall cloud and faint mesocyclone striations.
+    * A brighter clear slot behind it (rear-flank downdraft).
+    * The forward-flank rain and hail shafts beside it.
+  * Changing strength:
+    * A tornado no longer follows a fixed curve. Its winds cycle as the mesocyclone
+      tightens and loosens, so it can strengthen, weaken and strengthen again before it
+      ropes out.
+    * Its EF rating is the real Enhanced Fujita band of its current winds. Width follows
+      strength.
+    * The radar card and the HUD show ▲ strengthening / ▼ weakening, and events report
+      intensification and lifting with the peak rating.
+    * The wind field uses the current winds and the current width.
+  * Radar path: each tornado leaves a glowing red line along its damage track, thicker
+    where it was stronger. The line ends in a red ring at the tornado, with a pulse while it
+    is on the ground, and is labelled with its EF rating and path length. Past tracks are
+    dimmer, with a ring where the tornado lifted.
+  * Damage:
+    * Paths that cross the highway are as wide as the tornado was.
+    * In drawn mode, buildings in the swath lose shingles (EF0) or roofs (EF1–2), lose
+      walls (EF3) or are levelled to the slab (EF4–5), with rubble around them.
+    * Trees are stripped, snapped or debarked; poles lean or snap; fences and signs are
+      flattened.
+    * The road is littered with debris matched to the rating: branches, shingles, boards,
+      roofing tin, insulation, roof sections, tree trunks and bricks. Each kind does its
+      own damage when hit.
+    * Inside the debris cloud, missiles strike the vehicle more often and harder for
+      stronger tornadoes, with a screen jolt.
+    * Damage surveys describe the damage and the path width.
+  * Rain:
+    * Four depth layers: fine distant streaks that vanish into the haze, and long near ones.
+    * Rain comes in gusting sheets, with drifting curtains that follow the slant of the
+      rain.
+    * Crown splashes and ripples on the road, and spray over the asphalt in heavy rain.
+  * Hail:
+    * Stones of mixed size that scale with the storm's hail, with motion blur as they fall.
+    * They bounce and glint on impact, then lie on the road, scrolling with it, until they
+      melt.
+  * Lightning:
+    * The channel is fractal, with tapering forked branches.
+    * Each flash is 1–4 return strokes down the same channel, with a dim continuing
+      current and a fading afterimage between them.
+    * The cloud glows from inside around each discharge. Some in-cloud flashes show as
+      horizontal anvil crawlers.
 
 * v0.9.5 — painted backdrops from the player's reference pictures (on by default; Settings
   → Graphics → Scene art switches back to the drawn scenes):

@@ -23,6 +23,13 @@ import { sunElevation } from '../world/sky.js';
 
 const KMH = 3.6; // visual m/s -> true km/h (time compression equals GEO_SCALE)
 const M2KM = GEO_SCALE / 1000; // visual metres -> geographic km
+// what a tornado of each rating leaves behind on the road, and how much each piece hurts to hit
+const DEBRIS_BY_EF = [
+  ['branch', 'branch', 'shingle'], ['branch', 'shingle', 'board', 'sheet'], ['board', 'sheet', 'branch', 'shingle', 'insul'],
+  ['board', 'sheet', 'roof', 'branch', 'insul', 'trunk'], ['board', 'sheet', 'roof', 'trunk', 'insul', 'brick'], ['board', 'sheet', 'roof', 'trunk', 'brick', 'brick'],
+];
+const DEBRIS_DMG = { tumbleweed: 0.002, branch: 0.008, shingle: 0.003, insul: 0.001, board: 0.012, sheet: 0.016, roof: 0.03, trunk: 0.04, brick: 0.02 };
+const DAMAGE_DESC = ['shingles peeled, branches broken', 'roofs stripped, mobile homes overturned', 'roofs torn off framed houses, large trees snapped', 'outer walls collapsed, trees debarked', 'well-built houses levelled', 'strong frame houses swept from foundations'];
 
 export const driveScene = {
   enter(arg = {}) {
@@ -382,8 +389,18 @@ export const driveScene = {
           if (a.dist < 6 && b.dist < 6 && a.side !== b.side) { const x = fracToX(R, (a.frac + b.frac) / 2); this.trackX.push({ x, tr }); break; }
         }
       }
-      for (const t of this.trackX) if (!this.debris.some(d => Math.abs(d.x - t.x) < 40)) for (let i = 0; i < 4 + t.tr.ef * 2; i++) this.debris.push({ x: t.x + (Math.random() - 0.5) * 50, kind: ['branch', 'board', 'metal'][i % 3], track: t.tr.id });
-      if (this.debris.length > 60) this.debris.splice(0, this.debris.length - 60);
+      // damage swath: wider and more destructive for stronger, wider tornadoes
+      for (const t of this.trackX) { t.half = clamp((t.tr.w || 0.2) * 0.6 / M2KM, 18, 160); t.ef = t.tr.ef; }
+      this.world.damage = this.trackX.map(t => ({ x: t.x, half: t.half, ef: t.ef }));
+      for (const t of this.trackX) if (!this.debris.some(d => d.track === t.tr.id)) {
+        const kinds = DEBRIS_BY_EF[Math.min(5, t.ef)];
+        const n = Math.round(6 + t.ef * 5 + t.half * 0.06);
+        for (let i = 0; i < n; i++) {
+          const dy = Math.round((Math.random() - 0.5) * 30); // scattered across lanes and shoulders
+          this.debris.push({ x: t.x + (Math.random() - 0.5) * t.half * 1.6, dy, kind: kinds[(Math.random() * kinds.length) | 0], track: t.tr.id, seed: Math.random() * 1000, lane: Math.abs(dy) < 7 });
+        }
+      }
+      if (this.debris.length > 120) this.debris.splice(0, this.debris.length - 120);
     }
     // high wind: tumbleweeds and branches blow across
     if (this.sm.wind > 40 && Math.random() < dt * (this.sm.wind - 40) / 60) this.debris.push({ x: p.x + p.dir * (rt.W / 40 + 10 + Math.random() * 20), kind: R.biome === 'texas' ? 'tumbleweed' : 'branch', blow: true, vx: (this.windAlong || 0) * 0.3 });
@@ -391,9 +408,9 @@ export const driveScene = {
     // collisions
     const kmh = Math.abs(p.v) * KMH;
     for (const d of this.debris) {
-      if (Math.abs(d.x - p.x) < 2 && kmh > 12 && !d.hit) {
+      if (Math.abs(d.x - p.x) < 2 && kmh > 12 && !d.hit && d.lane !== false) {
         d.hit = true; audio.thunk(0.25 + kmh / 300);
-        const dmg = (d.kind === 'tumbleweed' ? 0.002 : 0.012) * (kmh / 60) * (1 - st.armor * 0.8);
+        const dmg = (DEBRIS_DMG[d.kind] ?? 0.012) * (kmh / 60) * (1 - st.armor * 0.8);
         rec.damage = clamp(rec.damage + dmg, 0, 1);
         if (d.kind !== 'tumbleweed') p.v *= 0.82;
         p.vF -= 6; p.vR -= 4;
@@ -406,7 +423,7 @@ export const driveScene = {
       if (Math.abs(t.x - p.x) < 15 && kmh < 40) {
         t.tr.surveyed = true; this.surveyed.add(t.tr.id);
         const rp = addRP(10 + t.tr.ef * 8); addXP(120);
-        addFinding('survey', `Damage survey: EF${t.tr.ef} damage path across ${R.highway}`, rp);
+        addFinding('survey', `Damage survey: EF${t.tr.ef} damage path across ${R.highway} — ${DAMAGE_DESC[t.tr.ef]}, path ~${Math.max(30, Math.round((t.tr.w || 0.2) * 1094))} yd wide`, rp);
         contractEvent('survey', { region: R.id, ef: t.tr.ef });
         toast(`Damage survey logged — EF${t.tr.ef} rating confirmed (+${rp} RP)`, 'gold');
       }
@@ -427,6 +444,21 @@ export const driveScene = {
       if (!this.lofted && wind > lim * 1.5 && !this.anchored) { this.lofted = { t: 0 }; audio.thunk(1); toast('The vehicle is lifted by the tornado!', 'red'); }
     }
     if (cond.tornado && cond.tornadoKm < 0.6 && wind > 136 && rec.damage < 0.6) unlockAch('survivor');
+    // inside the debris cloud: missiles strike the vehicle (more and heavier for stronger tornadoes)
+    const T = cond.tornado && cond.tornado.tornado;
+    if (T) {
+      const core = (T.width || 0.2) * 0.5 + 0.35;
+      if (cond.tornadoKm < core * 2.2) {
+        const near = clamp(1 - cond.tornadoKm / (core * 2.2), 0, 1), rate = near * near * (0.6 + T.ef * 0.9) * clamp(T.strength, 0, 1.1);
+        if (Math.random() < rate * dt * 3) {
+          const hit = (0.006 + T.ef * 0.006) * (0.5 + Math.random()) * (1 - st.armor * 0.8);
+          rec.damage = clamp(rec.damage + hit, 0, 1); audio.thunk(0.4 + T.ef * 0.1); this.shake = Math.max(this.shake || 0, 0.3 + T.ef * 0.1);
+          if (!this.hitToastT || this.hitToastT < 0) { toast(T.ef >= 3 ? 'Heavy debris striking the vehicle!' : 'Debris impact!', 'red'); this.hitToastT = 6; }
+        }
+      }
+    }
+    if (this.hitToastT) this.hitToastT -= dt;
+    if (this.shake) this.shake = Math.max(0, this.shake - dt * 1.5);
     // hail damage
     if (this.sm.hail > 0.05) rec.damage = clamp(rec.damage + this.sm.hail * 0.0025 * dt * (1 - st.armor * 0.85), 0, 1);
     if (rec.damage >= 1 && !this.lofted) { this.lofted = { t: 0, disabled: true }; }
@@ -563,13 +595,13 @@ export const driveScene = {
     const annual = -Math.cos(2 * Math.PI * (seasonPhase() - 0.045));
     const storms = this.skyStorms();
     const torDebris = this.torProx > 0.5 ? (this.torProx - 0.5) * 2 : 0;
-    const shake = settings.shake ? (torDebris * 3 + (this.sm.wind > 60 ? (this.sm.wind - 60) / 40 : 0) + (this.lofted && !this.lofted.disabled ? 4 : 0)) : 0;
+    const shake = settings.shake ? (torDebris * 3 + (this.sm.wind > 60 ? (this.sm.wind - 60) / 40 : 0) + (this.lofted && !this.lofted.disabled ? 4 : 0) + (this.shake || 0) * 6) : 0;
     ctx.save();
     if (shake > 0.2) ctx.translate(Math.round((Math.random() - 0.5) * shake), Math.round((Math.random() - 0.5) * shake));
     this.view.render(ctx, W, {
       cam: this.cam, hour, annual, cover: sm.cover, gloom: sm.gloom, fog: sm.fog, heat: sm.heat, storms, dt: this.lastDt || 1 / 60,
       wet: painted() ? Math.max(sm.wet, 0.55) : sm.wet, snowCover: sm.snowCover, visibility: 1400 * (1 - sm.fog * 0.85) * (1 - sm.rain * 0.55) * (1 - sm.snow * 0.7) + 60, wind: sm.wind,
-      windX: (this.windAlong || 0) * 14, rain: sm.rain, snow: sm.snow, hail: sm.hail, traffic: this.traffic, debris: this.debris,
+      windX: (this.windAlong || 0) * 14, rain: sm.rain, snow: sm.snow, hail: sm.hail, hailSize: this.cond ? clamp(this.cond.hail / 2, 0, 1) : 0, traffic: this.traffic, debris: this.debris,
       vehicles: [{ rec, x: p.x, st: { dir: p.dir, wheelAngle: p.wheel, suspF: p.sF, suspR: p.sR, lift: p.lift } }],
       probes: this.probes, debrisAir: torDebris, onHail: this.onHail, cumulus: 0.8,
       backdrop: painted() ? SCENE.driveTile : null,

@@ -337,7 +337,7 @@ export class World {
       const k = depthS(layer.d);
       // wires between consecutive poles
       if (layer.kind === 'roadside') {
-        const poles = list.filter(o => o.type === 'pole').sort((a, b) => a.X - b.X);
+        const poles = list.filter(o => o.type === 'pole' && !this.damageAt(o.X, layer.d)).sort((a, b) => a.X - b.X);
         ctx.fillStyle = '#20242a';
         for (let i = 0; i < poles.length - 1; i++) {
           const A = poles[i], Bp = poles[i + 1];
@@ -351,6 +351,8 @@ export class World {
       }
       for (const o of list) {
         const x = Math.round(o.sx - o.p.ax), y = Math.round(o.gy - o.p.ay);
+        const dm = this.damageAt(o.X, layer.d);
+        if (dm && this.drawDamaged(ctx, o, x, y, dm, k)) continue;
         let sway = 0;
         if ((o.type === 'tree' || o.type === 'palm' || o.type === 'pine' || o.type === 'oak') && wx.wind > 25) sway = Math.round(Math.sin(t * 2.5 + o.X) * clamp((wx.wind - 25) / 40, 0, 1.5) * 2 * k);
         if (sway) { const hh = Math.floor(o.p.h * 0.6); ctx.drawImage(o.p.cv, 0, 0, o.p.w, hh, x + sway, y, o.p.w, hh); ctx.drawImage(o.p.cv, 0, hh, o.p.w, o.p.h - hh, x, y + hh, o.p.w, o.p.h - hh); }
@@ -368,6 +370,60 @@ export class World {
       if (a > 0.01) { ctx.save(); ctx.globalCompositeOperation = 'source-atop'; ctx.globalAlpha = a; ctx.fillStyle = hazeCol; ctx.fillRect(0, 0, W, Math.ceil(depthY(next))); ctx.restore(); }
     }
     flushExtra(-1e9 + 1);
+  }
+  // Tornado damage swaths crossing the road (set by the drive scene). The path is narrower in
+  // the distance only in screen terms; in the world it continues across the fields.
+  damageAt(X, d) {
+    if (!this.damage || !this.damage.length || d > 240) return null;
+    let best = null;
+    for (const z of this.damage) {
+      const off = Math.abs(X - z.x - d * 0.35); // the path crosses the road at an angle
+      if (off < z.half) { const sev = z.ef - (off > z.half * 0.6 ? 1 : 0); if (sev >= 0 && (!best || sev > best.ef)) best = { ef: sev, seed: (X * 13.7) % 1 }; }
+    }
+    return best;
+  }
+  // Damage by the Enhanced Fujita indicators: shingles and branches (EF0), roofs and trees
+  // snapped (EF1-2), walls down and trees debarked (EF3), only debris left (EF4-5).
+  drawDamaged(ctx, o, x, y, dm, k) {
+    const p = o.p, ef = dm.ef, t = o.type;
+    const isTree = ['tree', 'oak', 'pine', 'palm', 'mesquite', 'cypress'].includes(t);
+    const isBldg = ['house', 'farmhouse', 'barn', 'storefront', 'church', 'silo', 'gas', 'diner', 'motel', 'abandoned', 'stilthouse', 'elevator'].includes(t);
+    const s = Math.max(1, Math.round(k * 2));
+    if (isTree) {
+      if (ef <= 0) { ctx.globalAlpha = 1; ctx.drawImage(p.cv, x, y); for (let i = 0; i < 3; i++) R(ctx, x + p.w * (0.2 + i * 0.3), y + p.h * 0.6 + i * s, 3 * s, s, '#3a4a26'); return true; }
+      const keep = ef >= 3 ? 0.42 : ef === 2 ? 0.6 : 0.78; // snapped or stripped
+      const cut = Math.floor(p.h * (1 - keep));
+      ctx.drawImage(p.cv, 0, cut, p.w, p.h - cut, x, y + cut, p.w, p.h - cut);
+      if (ef >= 3) { const tx = x + p.w / 2; R(ctx, tx - s, y + cut - 2 * s, 2 * s, p.h * 0.35, '#b8a688'); R(ctx, tx + s, y + cut - 3 * s, s, 2 * s, '#d0c0a0'); } // debarked stub
+      else if (ef === 2) { R(ctx, x + p.w / 2 - s, y + cut - 4 * s, 2 * s, 5 * s, '#5a4632'); R(ctx, x + p.w / 2 + s, y + cut - 4 * s, 3 * s, s, '#cbb894'); }
+      return true;
+    }
+    if (isBldg) {
+      if (ef <= 0) { ctx.drawImage(p.cv, x, y); for (let i = 0; i < 4; i++) R(ctx, x + p.w * ((dm.seed * 7 + i * 0.23) % 0.8 + 0.1), y + p.h * 0.12 + (i % 2) * s * 2, 2 * s, s, '#2a2a30'); return true; }
+      const keep = ef === 1 ? 0.82 : ef === 2 ? 0.66 : ef === 3 ? 0.42 : 0.12;
+      const cut = Math.floor(p.h * (1 - keep));
+      if (ef <= 3) {
+        // drawn in columns with a jagged broken top edge, then exposed rafters / studs
+        for (let xx = 0; xx < p.w; xx += 2 * s) {
+          const j = Math.floor(((xx * 7.3 + dm.seed * 50) % 5) * s * (ef >= 3 ? 1.6 : 0.6)), cw = Math.min(2 * s, p.w - xx), c0 = Math.min(p.h - 1, cut + j);
+          ctx.drawImage(p.cv, xx, c0, cw, p.h - c0, x + xx, y + c0, cw, p.h - c0);
+        }
+        for (let xx = s * 2; xx < p.w - s; xx += 4 * s) R(ctx, x + xx, y + cut - (ef === 1 ? 2 : 3) * s, s, (ef === 1 ? 3 : 4) * s, '#8a6a4a');
+      }
+      // rubble field
+      const n = Math.round((ef + 1) * 3 * Math.max(1, p.w / 30));
+      for (let i = 0; i < n; i++) { const rx = x + ((i * 37 + dm.seed * 97) % 1) * 0 + ((i * 53.3 + dm.seed * 211) % (p.w + 16 * s)) - 8 * s, ry = y + p.h - (1 + (i % 3)) * s; R(ctx, rx, ry, (2 + (i % 3)) * s, s, ['#8a6a4a', '#6a6268', '#a89a88', '#4a3a2e'][i % 4]); }
+      if (ef >= 4) R(ctx, x - s, y + p.h - s, p.w + 2 * s, s, '#7a7672'); // bare slab
+      return true;
+    }
+    if (t === 'pole') { // leaning, or snapped at the base
+      ctx.save(); ctx.translate(x + p.ax, y + p.h); ctx.rotate((ef >= 3 ? 1.35 : 0.25 + ef * 0.18) * (dm.seed > 0.5 ? 1 : -1));
+      if (ef >= 3) ctx.drawImage(p.cv, 0, 0, p.w, p.h, -p.ax, -p.h * 0.55, p.w, p.h * 0.55); else ctx.drawImage(p.cv, -p.ax, -p.h);
+      ctx.restore(); return true;
+    }
+    if (t === 'bush' || t === 'grass' || t === 'hay' || t === 'cow') return ef >= 2; // swept away
+    if (t === 'fence' || t === 'sign' || t === 'billboard' || t === 'mailbox' || t === 'streetlight') { if (ef >= 1) { ctx.drawImage(p.cv, 0, Math.floor(p.h * 0.5), p.w, Math.ceil(p.h * 0.5), x, y + Math.floor(p.h * 0.5), p.w, Math.ceil(p.h * 0.5)); return true; } }
+    return false;
   }
   drawWindmill(ctx, x, y, p, t, wx) {
     const [hx, hy] = p.hub; const r = p.bladeR; const a0 = t * (1.5 + (wx.wind || 0) * 0.05);
