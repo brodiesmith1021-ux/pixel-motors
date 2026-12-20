@@ -103,6 +103,9 @@ Key scale rules:
   strike, a hail core, a tornado damage swath across the road, and the radar tornado path
   were checked in both painted and drawn modes. 1,800 simulated tornado-minutes were run to
   check that ratings rise and fall. All earlier flows were re-run with no console errors.
+* v0.9.7: menu, garage levels 1–4 at dusk with lightning, a dusk supercell drive, and open
+  countryside (cornfield, tree belts, guardrail) were checked visually. All earlier flows were
+  re-run (desktop and phone, six regions, world map, radar, tornadoes) with no console errors.
 * Not yet checked: real live-data endpoints. They are blocked in the build sandbox and are
   fetched from the player's browser at runtime.
 
@@ -112,14 +115,30 @@ Key scale rules:
   side-view road. Side-view art can be added to `assets/src` and the build table.
 
 * Squall-line shelf cloud art is serviceable but could be richer.
-* Painted mode: the backdrops are low-resolution pictures (525 px and 750 px wide), so they
-  look soft on large screens, and they do not change with the weather or the region.
+* The painted backdrop code (`js/render/scene-art.js`) is switched off and could be deleted
+  along with `assets/scenes`.
 * The world-map terrain is a stylised biome colouring, not satellite imagery.
 * Region-card pictures are rendered once per session; the first open of a region takes a
   moment on slow devices.
 * The radar loop in live mode depends on IEM availability.
 
 ## Changelog
+
+* v0.9.7 — drawn art pass (the player's pictures are now art direction only):
+  * Painted photo backdrops are retired. Every scene is drawn by the game and reacts to time
+    of day, weather and region. The Settings choice was removed.
+  * Storm clouds are rebuilt as soft, lit density fields: billowing towers, a fibrous anvil,
+    a striated supercell base, a lowered wall cloud and an inflow tail, with rain and hail
+    shafts. Lighting changes are cheap because the shape is cached apart from its colours.
+  * A painterly overcast deck with a lumpy base, mammatus and warm underlighting at sunset.
+    Fair-weather cumulus are softer and sun-lit.
+  * Countryside: tree belts in two depth layers, a swaying cornfield, and a roadside
+    guardrail; a darker, cleaner asphalt.
+  * Menu: a drawn dusk farm scene (barn, windmill, silo, farmhouse) with a wedge tornado and
+    wall cloud under the storm deck.
+  * Garage: a blue-steel restyle on every level, see-through door and clerestory windows that
+    show the live sky, passing storm clouds and lightning with thunder, softer lamp pools
+    and floor reflections.
 
 * v0.9.6 — tornadoes, damage and storm weather made more realistic:
   * Tornado look:

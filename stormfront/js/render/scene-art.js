@@ -10,7 +10,7 @@ export const MENU_ART = { w: 525, h: 285, buttons: { x: 24, y: 103, w: 141, h: 3
 export const GARAGE_ART = { w: 750, h: 194, menu: { x: 641, y: 69, w: 101, items: [69, 95, 117, 140, 163], h: 22 } };
 export const DRIVE_ART = { h: 222 }; // picture bottom is the bottom of the guardrail
 
-export const painted = () => settings.sceneArt !== 'drawn';
+export const painted = () => false; // the reference pictures are art direction only; every scene is drawn
 
 const loadImg = src => new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
 

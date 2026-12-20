@@ -7,7 +7,6 @@ import { toast } from './ui/ui.js';
 import { fmtMoney } from './core/util.js';
 import { VEHICLE } from './data/vehicles.js';
 import { preloadVehicleArt } from './render/vehicles.js';
-import { preloadSceneArt } from './render/scene-art.js';
 import { LEVEL_PERKS } from './data/progression.js';
 import { menuScene } from './scenes/menu.js';
 import { driveScene } from './scenes/drive.js';
@@ -18,7 +17,7 @@ rt.scenes = Object.assign(rt.scenes || {}, { menu: menuScene, drive: driveScene,
 initCanvas();
 // Vehicle sprites are small local PNGs; the boot screen stays up until they are in.
 let artReady = false;
-Promise.all([preloadVehicleArt(), preloadSceneArt()]).then(() => { artReady = true; });
+Promise.all([preloadVehicleArt()]).then(() => { artReady = true; });
 
 // Audio may only start after a user gesture.
 const unlock = () => {

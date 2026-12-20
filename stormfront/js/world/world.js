@@ -82,7 +82,7 @@ export class World {
     const B = this.biome;
     this.pal = {
       grass: toU32(B.grass[season]), crops: B.crops[season].map(toU32), dirt: toU32(B.dirt), water: toU32(B.water || '#3a5a7a'),
-      asphalt: toU32('#3a3c42'), asphalt2: toU32('#2e3036'), conc: toU32('#8a8a86'), gravel: toU32('#8a8072'), gravel2: toU32('#6a6258'),
+      asphalt: toU32('#2c2e35'), asphalt2: toU32('#24262c'), conc: toU32('#8a8a86'), gravel: toU32('#8a8072'), gravel2: toU32('#6a6258'),
       yellow: toU32('#e0b830'), white: toU32('#e8e8e2'), snow: toU32('#eef2f8'), snow2: toU32('#d2dae6'), lot: toU32('#5a5a5c'), sand: toU32('#d8c898'), mud: toU32('#5a4a36'),
     };
   }
@@ -128,26 +128,6 @@ export class World {
             R(ctx, x, top, 2, Math.max(2, depth), mix(mix('#f2f6fc', '#a8b4c8', clamp(-face, 0, 1)), hcol, 0.35));
           }
         }
-      }
-    }
-    // belts of trees along the horizon (shelterbelts, woodlots, river timber)
-    if (B.far !== 'mountains' && B.far !== 'mesa') {
-      const d = 420, s = depthS(d) * 20, gy = HZ + 1;
-      const base = mix(mix(B.hills, '#1c3422', 0.55), hcol, 0.3), dk = mix(base, '#0a120c', 0.25), lt = mix(base, L.sun === '#000000' ? base : L.sun, 0.12);
-      const pines = this.bid === 'plains' || this.bid === 'lakes';
-      for (let x = 0; x < W; x++) {
-        const X = cam.x + (x - cam.sx) / s;
-        const belt = fbm1(X / 900 + 13, 3);
-        if (belt < 0.47) continue;
-        const m = clamp((belt - 0.47) * 8, 0, 1);
-        const cell = Math.floor(X / 10), f = X / 10 - cell, hs = hash1(cell, 77);
-        let h;
-        if (pines && hs > 0.78) h = (10 + 8 * hash1(cell, 5)) * (1 - Math.abs(2 * f - 1)) + 3;
-        else h = (5 + 6 * hs) * Math.sqrt(Math.max(0, 1 - (2 * f - 1) ** 2)) + 3 + 2 * fbm1(X / 40, 2);
-        h = Math.round(h * m * s * 0.9);
-        if (h < 1) continue;
-        R(ctx, x, gy - h, 1, h, (cell & 1) ? base : dk);
-        R(ctx, x, gy - h, 1, 1, lt);
       }
     }
     // distant water band (lake / gulf / ocean)
@@ -424,6 +404,94 @@ export class World {
     if (t === 'bush' || t === 'grass' || t === 'hay' || t === 'cow') return ef >= 2; // swept away
     if (t === 'fence' || t === 'sign' || t === 'billboard' || t === 'mailbox' || t === 'streetlight') { if (ef >= 1) { ctx.drawImage(p.cv, 0, Math.floor(p.h * 0.5), p.w, Math.ceil(p.h * 0.5), x, y + Math.floor(p.h * 0.5), p.w, Math.ceil(p.h * 0.5)); return true; } }
     return false;
+  }
+    // belts of trees along the horizon (shelterbelts, woodlots, river timber): two depths,
+    // rounded canopies lit from the sun side, hazier and bluer with distance
+  drawBelts(ctx, cam, W, L, hcol, only) {
+    const B = this.biome;
+    {
+      const pines = this.bid === 'plains' || this.bid === 'lakes';
+      const sunC = L.sun === '#000000' ? null : L.sun;
+      for (const [d, thr, hs0, seed, hz] of [[650, 0.3, 1.0, 13, 0.45], [240, 0.44, 1.0, 29, 0.2]]) {
+        if (d !== only) continue;
+        const s = depthS(d) * 20, gy = Math.round(depthY(d)) + 1;
+        const base = mix(mix(B.hills, '#1c3422', 0.75), hcol, hz), dk = mix(base, '#070c08', 0.35), lt = sunC ? mix(base, sunC, 0.28) : base;
+        let prevTop = gy;
+        for (let x = 0; x < W; x++) {
+          const X = cam.x + (x - cam.sx) / s;
+          const belt = fbm1(X / 700 + seed, 3);
+          if (belt < thr) { prevTop = gy; continue; }
+          const m = clamp((belt - thr) * 9, 0, 1);
+          const cell = Math.floor(X / 9), f = X / 9 - cell, hs = hash1(cell, 77 + seed);
+          let h;
+          if (pines && hs > 0.8) h = (12 + 9 * hash1(cell, 5)) * (1 - Math.abs(2 * f - 1)) ** 0.9 + 3;
+          else h = (6 + 7 * hs) * Math.sqrt(Math.max(0, 1 - (2 * f - 1) ** 2)) + 5 + 3 * fbm1(X / 30, 2);
+          h = Math.round(h * m * s * hs0);
+          if (h < 1) { prevTop = gy; continue; }
+          const top = gy - h;
+          // vertical gradient: lit crown, dark understorey
+          const g = ctx.createLinearGradient(0, top, 0, gy);
+          g.addColorStop(0, lt); g.addColorStop(0.35, base); g.addColorStop(1, dk);
+          ctx.fillStyle = g; ctx.fillRect(x, top, 1, h);
+          if (top < prevTop - 1 && sunC) { ctx.fillStyle = lt; ctx.fillRect(x, top, 1, 2); } // sunlit left flanks
+          if ((x + cell) % 3 === 0 && h > 4) { ctx.fillStyle = dk; ctx.fillRect(x, top + 2 + (cell % 3), 1, 1); } // leaf texture
+          prevTop = top;
+        }
+      }
+    }
+  }
+  // Scenery strips drawn between prop layers: a cornfield standing behind the road (plains
+  // and lakes farmland) and a W-beam guardrail along the far shoulder.
+  sceneryExtras(cam, W, L, wx, t) {
+    const out = [], biome = this.bid, sunC = L.sun === '#000000' ? null : L.sun;
+    if (this.biome.far !== 'mountains' && this.biome.far !== 'mesa' && !this.propsOff) {
+      const hcol = mix(L.hz, wx.hazeCol, wx.fog);
+      for (const d of [650, 240]) out.push({ d, draw: g => this.drawBelts(g, cam, W, L, hcol, d) });
+    }
+    const farm = (biome === 'plains' || biome === 'lakes' || biome === 'gulf') && !this.propsOff && !this.pasture;
+    if (farm) out.push({ d: 11, draw: g => {
+      const wind = clamp((wx.wind || 0) / 60, 0, 1.2);
+      const leaf = mix('#3e5a26', '#6a5a2c', this.season === 'fall' ? 0.7 : this.season === 'summer' ? 0.1 : 0.35);
+      const dark = mix(leaf, '#0a1006', 0.55), tas = mix('#c8a850', sunC || '#c8a850', 0.4);
+      const leaf2 = mix(leaf, sunC || leaf, 0.3), mid = mix(leaf, dark, 0.5);
+      for (let d = 26; d >= 11; d -= 3) {
+        const k = depthS(d), s = 20 * k, gy = Math.round(depthY(d)), hgt = 2.3 * s;
+        for (let x = 0; x < W; x++) {
+          const X = cam.x + (x - cam.sx) / s;
+          if (fbm1(X / 260 + 41, 2) < 0.46 || this.townAt(X) || this.riverAt(X)) continue;
+          const pl = Math.floor(X / 0.3), fx = X / 0.3 - pl, hp = hash1(pl, d * 7);
+          const sway = Math.sin(t * 2.2 + X * 0.15 + d) * wind * s * 0.08;
+          const hh = Math.round(hgt * (0.82 + hp * 0.2) + Math.sin(fx * Math.PI) * s * 0.12); // a plant's leaves arch up
+          const top = gy - hh;
+          g.fillStyle = dark; g.fillRect(x, top + 2, 1, hh - 2);
+          // leaf masses: lit on the upper side, broken into clumps along the stalk
+          const lit = hp > 0.5 ? leaf2 : leaf;
+          for (let yy = top + 1; yy < gy - hh * 0.3; yy += Math.max(2, Math.round(s * 0.22))) {
+            const j = hash1(pl * 31 + yy, 3);
+            if (j < 0.25) continue;
+            g.fillStyle = j > 0.7 ? lit : mid; g.fillRect(x + Math.round(sway * (gy - yy) / hh), yy, 1, Math.max(1, Math.round(s * 0.16)));
+          }
+          if (fx < 0.18 && hp > 0.3) { g.fillStyle = tas; g.fillRect(x + Math.round(sway), top, 1, Math.max(1, Math.round(s * 0.14))); } // tassels catch the low sun
+        }
+      }
+    } });
+    if (!this.pasture) out.push({ d: ROAD.far + 0.15, draw: g => { // guardrail along the far shoulder
+      const d = ROAD.far + 0.15, k = depthS(d), s = 20 * k, gy = Math.round(depthY(d));
+      const rail = mix('#c4cad2', L.hz, 0.15), hi = mix('#f4f6f8', sunC || '#ffffff', 0.3), sh = mix(rail, '#101418', 0.6);
+      const ry = gy - Math.round(0.72 * s);
+      const segs = [];
+      for (let x = 0; x < W; x++) { const X = cam.x + (x - cam.sx) / s; segs.push(!this.townAt(X) && !this.riverAt(X) && fbm1(X / 400 + 77, 2) > 0.3); }
+      for (let x = 0; x < W; x++) {
+        if (!segs[x]) continue;
+        g.fillStyle = hi; g.fillRect(x, ry, 1, 1); g.fillStyle = rail; g.fillRect(x, ry + 1, 1, 2); g.fillStyle = sh; g.fillRect(x, ry + 3, 1, 1);
+      }
+      const post = 4; // metres between posts
+      for (let X = Math.floor((cam.x - cam.sx / s) / post) * post; X < cam.x + (W - cam.sx) / s; X += post) {
+        const x = Math.round(cam.sx + (X - cam.x) * s); if (x < 0 || x >= W || !segs[x]) continue;
+        g.fillStyle = sh; g.fillRect(x, ry, 2, gy - ry); g.fillStyle = rail; g.fillRect(x, ry, 1, gy - ry);
+      }
+    } });
+    return out;
   }
   drawWindmill(ctx, x, y, p, t, wx) {
     const [hx, hy] = p.hub; const r = p.bladeR; const a0 = t * (1.5 + (wx.wind || 0) * 0.05);

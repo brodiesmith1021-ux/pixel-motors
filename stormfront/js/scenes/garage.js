@@ -10,7 +10,7 @@ import { drawVehicle, drawVehicleEmissive, vehicleSprite } from '../render/vehic
 import { VEHICLE } from '../data/vehicles.js';
 import { REGION } from '../data/regions.js';
 import { GARAGE_LEVELS, levelXp } from '../data/progression.js';
-import { lighting } from '../world/sky.js';
+import { lighting, overcast, cloudPalette } from '../world/sky.js';
 import { routePoint } from '../world/route.js';
 import { openScreen, modal, toast, anyOverlay, closeTop, fadeTo } from '../ui/ui.js';
 import { maybeOfferContract, openDealership, openCustomize, openContracts, openResearchLab, openOffice, openArchive, openForecastDesk, openPause, openWorldMap } from '../ui/screens.js';
@@ -24,10 +24,10 @@ import { painted, GARAGE_ART, fitRect } from '../render/scene-art.js';
 const FLOOR = 196, CEIL = 12, BAY_W = 196, GH = 240, ZOOM = 1.5; // interior is drawn at 1.5x pixel zoom
 // wall / floor palettes per garage level
 const STYLE = [ // industrial hangar kit: dark, moody, lit by pendant lamps; rougher at lower levels
-  { roof: '#1c1f24', wall: '#4a4f56', wall2: '#41464d', rib: '#575d65', wains: '#33373d', stripe: 'hazard', floor: '#3e4146', floor2: '#2e3135', steel: '#30353c', steelHi: '#545b65', amb: '#86847e', pool: 0.3, lamps: 210 },
-  { roof: '#1c2026', wall: '#464d58', wall2: '#3e4550', rib: '#545c68', wains: '#30353d', stripe: 'hazard', floor: '#383c42', floor2: '#2a2d32', steel: '#2c4a72', steelHi: '#4d72a4', amb: '#8e8e94', pool: 0.32, lamps: 160 },
-  { roof: '#191c22', wall: '#3e4652', wall2: '#363e4a', rib: '#4c5562', wains: '#2a3038', stripe: 'blue', floor: '#303439', floor2: '#24272c', steel: '#28508a', steelHi: '#4a7cc0', amb: '#96969e', pool: 0.36, lamps: 130 },
-  { roof: '#181b20', wall: '#3a424e', wall2: '#333a46', rib: '#48515e', wains: '#282d35', stripe: 'blue', floor: '#2c3035', floor2: '#212429', steel: '#2a56a0', steelHi: '#5088d0', amb: '#9a9aa2', pool: 0.38, lamps: 118 },
+  { roof: '#15181e', wall: '#343c4a', wall2: '#2e3542', rib: '#3c4554', wains: '#262c36', stripe: 'hazard', floor: '#30343b', floor2: '#1e2126', steel: '#25467a', steelHi: '#4670b0', amb: '#747a90', pool: 0.42, lamps: 170 },
+  { roof: '#161a20', wall: '#343c4a', wall2: '#2e3542', rib: '#3c4554', wains: '#262c36', stripe: 'hazard', floor: '#2e3238', floor2: '#1d2025', steel: '#284c86', steelHi: '#4a78bc', amb: '#7c8298', pool: 0.42, lamps: 150 },
+  { roof: '#191c22', wall: '#3e4652', wall2: '#363e4a', rib: '#4c5562', wains: '#2a3038', stripe: 'blue', floor: '#303439', floor2: '#24272c', steel: '#28508a', steelHi: '#4a7cc0', amb: '#8a90a4', pool: 0.42, lamps: 130 },
+  { roof: '#181b20', wall: '#3a424e', wall2: '#333a46', rib: '#48515e', wains: '#282d35', stripe: 'blue', floor: '#2c3035', floor2: '#212429', steel: '#2a56a0', steelHi: '#5088d0', amb: '#9096aa', pool: 0.44, lamps: 118 },
 ];
 
 function layout(level) {
@@ -63,8 +63,7 @@ function buildBackground(level) {
   // wall panels
   const wTop = TRUSS_Y + 2, wBot = FLOOR - 46;
   R(x, 0, wTop, W, FLOOR - wTop, S.wall);
-  if (level === 1) { for (let i = 0; i < W; i += 4) { V(x, i, wTop, wBot - wTop, S.rib); V(x, i + 2, wTop, wBot - wTop, S.wall2); } for (let i = 0; i < 30; i++) { x.globalAlpha = 0.25; R(x, r() * W, wTop + r() * 50, 2, 20 + r() * 60, '#7a5a3a'); x.globalAlpha = 1; } }
-  else { for (let i = 0; i < W; i += 28) { V(x, i, wTop, wBot - wTop, S.wall2); V(x, i + 1, wTop, wBot - wTop, S.rib); } H(x, 0, Math.round((wTop + wBot) / 2), W, S.wall2); }
+  { for (let i = 0; i < W; i += 28) { V(x, i, wTop, wBot - wTop, S.wall2); V(x, i + 1, wTop, wBot - wTop, S.rib); } H(x, 0, Math.round((wTop + wBot) / 2), W, S.wall2); }
   // wainscot and safety stripe
   R(x, 0, wBot, W, FLOOR - wBot, S.wains);
   for (let i = 0; i < W; i += 40) V(x, i, wBot, FLOOR - wBot, mix(S.wains, '#000000', 0.2));
@@ -92,12 +91,15 @@ function buildBackground(level) {
   const ex = L.stations[0];
   const dx0 = ex.x - 70, dx1 = ex.x + 70;
   R(x, dx0 - 6, TRUSS_Y + 10, dx1 - dx0 + 12, FLOOR - TRUSS_Y - 10, '#2a2d32');
-  for (let yy = TRUSS_Y + 16; yy < FLOOR - 4; yy += 8) { R(x, dx0, yy, dx1 - dx0, 7, level >= 3 ? '#a2abb4' : '#8f969d'); H(x, dx0, yy + 6, dx1 - dx0, level >= 3 ? '#76808a' : '#646b72'); }
-  R(x, dx0 + 10, CEIL + 70, dx1 - dx0 - 20, 22, '#0a0e16'); // door windows (outside drawn live)
+  for (let yy = TRUSS_Y + 16; yy < FLOOR - 4; yy += 8) { R(x, dx0, yy, dx1 - dx0, 7, level >= 3 ? '#8a939c' : '#6e767f'); H(x, dx0, yy + 6, dx1 - dx0, level >= 3 ? '#5e6872' : '#4c535b'); }
+  x.clearRect(dx0 + 10, CEIL + 70, dx1 - dx0 - 20, 22); for (let i = dx0 + 10; i < dx1 - 10; i += 30) R(x, i, CEIL + 70, 2, 22, '#2a2d32'); // door windows (outside drawn live)
+  // clerestory windows high on the wall: the storm sky shows through them
+  const signAt = level >= 3 ? (baysX0 + baysX1) / 2 : baysX0 + 150;
+  for (let wxp = dx1 + 120; wxp < W - 60; wxp += 150) { if (Math.abs(wxp + 28 - signAt) < 150) continue; x.clearRect(wxp, wTop + 6, 56, 14); R(x, wxp - 2, wTop + 4, 60, 2, S.steelHi); R(x, wxp - 2, wTop + 20, 60, 2, S.steel); for (let k = 0; k <= 56; k += 14) R(x, wxp + k - 1, wTop + 6, 2, 14, S.steel); }
   for (let i = 0; i < 8; i++) R(x, dx0 - 6 + i * 20, FLOOR - 3, 10, 3, i % 2 ? '#2a2a2a' : '#e0b828');
   R(x, ex.x - 14, TRUSS_Y + 2, 28, 7, '#1a6a3a'); text35(x, 'EXIT', ex.x - 7, TRUSS_Y + 3, '#eaffea');
   // flag on the wall by the door
-  if (level >= 2) flag(x, ex.x + 82, TRUSS_Y + 18, level >= 3 ? 2 : 1);
+  flag(x, ex.x + 82, TRUSS_Y + 18, level >= 3 ? 2 : 1);
   // bays: lines, lifts, tool chests, wall monitors / pegboards
   for (const s of bays) {
     const bx = s.x - BAY_W / 2;
@@ -402,6 +404,9 @@ export const garageScene = {
     this.t += dt;
     if (input.pressed('pause')) { if (!closeTop()) this.pause(); }
     if (!anyOverlay()) tickClock(dt, 1);
+    // storm outside: lightning flickers through the windows
+    this.flash = (this.flash || 0) * Math.pow(0.004, dt);
+    if ((this.outsideCover || 0) > 0.6 && (this.outsideRain || 0) > 0.2 && Math.random() < dt * 0.12) { this.flash = 0.5 + Math.random() * 0.4; audio.thunder(6 + Math.random() * 10, 0.7); }
     this.clockTxt.innerHTML = `<div class="t">${fmtTime()}</div><div class="d">${fmtDate()}</div>`;
     if (anyOverlay()) { this.prompt.classList.add('hidden'); return; }
     if (input.pressed('radar')) this.openRadar();
@@ -438,14 +443,16 @@ export const garageScene = {
     const L = lighting(hourOfDay(), -Math.cos(2 * Math.PI * (seasonPhase() - 0.045)), this.outsideCover || 0, 0);
     const ex = this.bg.L.stations[0];
     const wx0 = ex.x - 60 - cam, wy0 = CEIL + 70;
-    const g = ctx.createLinearGradient(0, wy0, 0, wy0 + 22); g.addColorStop(0, L.top); g.addColorStop(1, L.hz);
-    ctx.fillStyle = g; ctx.fillRect(wx0, wy0, 120, 22);
+    const g = ctx.createLinearGradient(0, TRUSS_Y, 0, wy0 + 22); g.addColorStop(0, L.top); g.addColorStop(1, L.hz);
+    ctx.fillStyle = g; ctx.fillRect(0, TRUSS_Y, W, wy0 + 22 - TRUSS_Y); // sky behind every window
+    if (this.outsideCover > 0.2) { ctx.globalAlpha = clamp(this.outsideCover, 0, 0.85); ctx.drawImage(overcast(cloudPalette(L), 0.6, L.golden), -((cam * 0.3 + this.t * 3) % 512), TRUSS_Y - 10, 512, 70); ctx.drawImage(overcast(cloudPalette(L), 0.6, L.golden), 512 - ((cam * 0.3 + this.t * 3) % 512), TRUSS_Y - 10, 512, 70); ctx.globalAlpha = 1; }
+    if (this.flash > 0.02) { ctx.fillStyle = `rgba(220,225,255,${this.flash})`; ctx.fillRect(0, TRUSS_Y, W, wy0 + 22 - TRUSS_Y); }
     ctx.drawImage(this.bg.c, cam, 0, W, GH, 0, 0, W, GH);
     if (this.outsideRain > 0.1) { ctx.fillStyle = 'rgba(200,210,230,0.5)'; for (let i = 0; i < 30 * this.outsideRain; i++) { const rx = wx0 + 10 + (i * 37 + this.t * 60) % 100, ry = wy0 + (i * 13 + this.t * 140) % 22; ctx.fillRect(Math.round(rx), Math.round(ry), 1, 3); } }
     const comp = this.bg.L.stations.find(s => s.id === 'computer');
     this.drawScreens(ctx, comp.x - cam, W);
     // polished floor: mirror the wall into the floor, then mirror each parked vehicle about its wheels
-    const reflA = [0.12, 0.22, 0.3, 0.34][this.level - 1];
+    const reflA = [0.24, 0.28, 0.32, 0.36][this.level - 1];
     ctx.save(); ctx.globalAlpha = reflA; ctx.translate(0, FLOOR * 2); ctx.scale(1, -1);
     ctx.drawImage(this.buf, 0, FLOOR - (GH - FLOOR), W, GH - FLOOR, 0, FLOOR - (GH - FLOOR), W, GH - FLOOR); ctx.restore();
     for (const s of this.bg.L.stations) {
@@ -480,9 +487,9 @@ export const garageScene = {
       ctx.globalCompositeOperation = 'lighter';
       // a cone of light down to the floor, and a bright pool where it lands
       const cg = ctx.createLinearGradient(0, ly, 0, FLOOR + 30);
-      cg.addColorStop(0, `rgba(255,240,210,${S.pool * 0.32 * flick})`); cg.addColorStop(1, `rgba(255,240,210,${S.pool * 0.06 * flick})`);
+      cg.addColorStop(0, `rgba(255,240,210,${S.pool * 0.16 * flick})`); cg.addColorStop(1, `rgba(255,240,210,${S.pool * 0.03 * flick})`);
       ctx.fillStyle = cg; ctx.beginPath(); ctx.moveTo(sx - 8, ly + 2); ctx.lineTo(sx + 8, ly + 2); ctx.lineTo(sx + 78, FLOOR + 30); ctx.lineTo(sx - 78, FLOOR + 30); ctx.closePath(); ctx.fill();
-      const gl = ctx.createRadialGradient(sx, ly + 4, 1, sx, ly + 30, 95); // glow around the lamp
+      const gl = ctx.createRadialGradient(sx, ly + 4, 1, sx, ly + 18, 60); // glow around the lamp
       gl.addColorStop(0, `rgba(255,244,220,${S.pool * flick})`); gl.addColorStop(1, 'rgba(255,244,220,0)');
       ctx.fillStyle = gl; ctx.fillRect(sx - 100, ly - 40, 200, 170);
       ctx.save(); ctx.translate(sx, FLOOR + 26); ctx.scale(1, 0.25);

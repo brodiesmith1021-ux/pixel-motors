@@ -13,7 +13,7 @@ export const bus = {
   emit(ev, data) { (listeners[ev] || []).slice().forEach(f => f(data)); },
 };
 
-export const DEFAULT_SETTINGS = { master: 0.8, sfx: 0.9, ambience: 0.9, engine: 0.8, units: 'imperial', touch: 'auto', quality: 'high', liveData: true, shake: true, timeScale: 1, sceneArt: 'painted' };
+export const DEFAULT_SETTINGS = { master: 0.8, sfx: 0.9, ambience: 0.9, engine: 0.8, units: 'imperial', touch: 'auto', quality: 'high', liveData: true, shake: true, timeScale: 1, sceneArt: 'drawn' };
 export let settings = loadSettings();
 function loadSettings() { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }; } catch { return { ...DEFAULT_SETTINGS }; } }
 export function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {} bus.emit('settings', settings); }

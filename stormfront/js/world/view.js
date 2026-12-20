@@ -84,6 +84,7 @@ export class WorldView {
         ctx.globalAlpha = fair; ctx.drawImage(cu, Math.round(px), Math.round(30 + (i * 53) % 90)); ctx.globalAlpha = 1;
       }
     }
+    const late = []; // tornadoes hang below the deck, so they are drawn after it
     // ---------- distant storms (far -> near)
     for (const o of storms) {
       const s = o.s;
@@ -102,21 +103,22 @@ export class WorldView {
       // tornado hanging from this storm's wall cloud
       if (s.tornado && o.torScr && o.torScr.mode === 'sky') {
         const tx = lerp(o.wallX, o.torScr.x, 0.3);
-        drawTornado(ctx, tx, o.baseY + 4 * k, o.scr.ground, k * 1.3, s.tornado, t, pal, this.flash, { light: 1 - L.night, rain: p.rain, backlight: k > 0.5 });
+        late.push(() => drawTornado(ctx, o.torX ?? tx, o.torTop ?? o.baseY + 4 * k, o.scr.ground, o.torScale ?? k * 1.3, s.tornado, t, pal, this.flash, { light: 1 - L.night, rain: p.rain, backlight: k > 0.5, wall: true }));
         o.torDrawn = true;
       }
     }
     // overcast deck when under broad cloud cover
-    if (p.cover > 0.25) {
-      const oc = overcast(pal, 0.5 + p.gloom * 0.4);
-      const a = clamp((p.cover - 0.25) / 0.5, 0, 1);
+    if (p.cover > 0.08) {
+      const oc = overcast(pal, 0.5 + p.gloom * 0.4, L.golden * (1 - L.night));
+      const a = clamp((p.cover - 0.08) / 0.5, 0, 1);
       const off = ((cam.x * 0.1 + t * (4 + (p.windX || 0) * 0.08)) % 512 + 512) % 512;
-      const hgt = lerp(70, 150, p.cover);
-      ctx.globalAlpha = a;
+      const hgt = lerp(60, 150, p.cover);
+      ctx.globalAlpha = a; ctx.imageSmoothingEnabled = true;
       for (let xx = -off; xx < W; xx += 512) ctx.drawImage(oc, Math.round(xx), 0, 512, Math.round(hgt));
       ctx.globalAlpha = a * 0.6; ctx.fillStyle = pal.base; ctx.fillRect(0, 0, W, Math.round(hgt * 0.25));
       ctx.globalAlpha = 1;
     }
+    for (const f of late) f();
     } // end drawn sky
     // sunset light breaking under the storm base, low on the horizon
     if (L.golden > 0.05 && p.cover > 0.2) {
@@ -183,6 +185,7 @@ export class WorldView {
         drawTornado(g, sx, topY, gy, clamp(k * 3.2, 0.5, 3.4), s.tornado, t, pal, this.flash, { light: 1 - L.night, rain: p.rain, wall: true, backlight: 'soft' });
       } });
     }
+    if (!p.backdrop) extra.push(...this.world.sceneryExtras(cam, W, L, wv, t));
     // debris on the road
     for (const db of (p.debris || [])) extra.push({ d: (db.dy || 0) > 5 ? -0.6 : 0.5, draw: g => { const sx = cam.sx + (db.x - cam.x) * 20; if (sx < -20 || sx > W + 20) return; drawDebris(g, sx, ROAD_Y, db); } });
     // wet road: the surface mirrors the sky about the horizon, rippled; vehicles mirror about their wheels

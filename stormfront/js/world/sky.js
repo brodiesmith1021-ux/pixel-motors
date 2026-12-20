@@ -78,236 +78,238 @@ export function cloudPalette(L) {
   return { lit, mid, dark, base, key: lit + mid + dark };
 }
 
-// fair-weather cumulus
+// fair-weather cumulus: puff distance field + noise, lit from the sun side, flat grey base
 const cuCache = new Map();
 export function cumulus(seed, size, pal) {
   const key = seed + ':' + size + ':' + pal.key;
   let c = cuCache.get(key); if (c) return c;
   const r = mulberry(seed);
-  const w = Math.round(30 + size * 70), h = Math.round(w * 0.45);
+  const w = Math.round(40 + size * 90), h = Math.round(w * 0.5);
   const [cv, x] = canvas(w, h);
-  const puffs = [];
-  const n = 5 + Math.round(size * 6);
-  for (let i = 0; i < n; i++) { const px = w * (0.15 + 0.7 * (i / (n - 1))) + (r() - 0.5) * 6, rr = h * (0.22 + r() * 0.22) * (1 - Math.abs(i / (n - 1) - 0.5) * 0.8); puffs.push([px, h - rr - 2 - r() * h * 0.25, rr]); }
-  for (const [px, py, rr] of puffs) disc(x, px, py + 1, rr, pal.dark);
-  for (const [px, py, rr] of puffs) disc(x, px, py, rr * 0.92, pal.mid);
-  for (const [px, py, rr] of puffs) disc(x, px - rr * 0.25, py - rr * 0.25, rr * 0.6, pal.lit);
-  R(x, w * 0.12, h - 3, w * 0.76, 2, pal.dark);
+  const puffs = [], n = 5 + Math.round(size * 6), baseY = h - 4;
+  for (let i = 0; i < n; i++) {
+    const f = i / (n - 1), rr = h * (0.2 + r() * 0.2) * (1 - Math.abs(f - 0.5) * 0.9);
+    puffs.push([w * (0.12 + 0.76 * f) + (r() - 0.5) * 8, baseY - rr * (0.6 + r() * 0.5), rr]);
+  }
+  const L = rgb(pal.lit), M = rgb(pal.mid), D = rgb(pal.dark);
+  const img = x.createImageData(w, h), d8 = img.data, so = seed * 17 % 200;
+  for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
+    let best = -1, nx = 0, ny = 0;
+    for (const [px, py, rr] of puffs) { const dx = (xx - px) / rr, dy = (y - py) / rr, v = 1 - Math.hypot(dx, dy); if (v > best) { best = v; nx = dx; ny = dy; } }
+    best += (texNoise(xx * 1.3 + so, y * 1.3) - 0.5) * 0.35 - Math.max(0, y - baseY + 3) * 0.25;
+    if (best <= 0) continue;
+    const a = clamp(best / 0.18, 0, 1);
+    const lit = clamp(-nx * 0.45 - ny * 0.75 + 0.25 + (texNoise(xx * 3 + so, y * 3) - 0.5) * 0.3, 0, 1);
+    const low = clamp((y - (baseY - h * 0.35)) / (h * 0.35), 0, 1) * 0.7;
+    const t = clamp(lit - low, 0, 1), o = (y * w + xx) * 4;
+    for (let ch = 0; ch < 3; ch++) d8[o + ch] = t > 0.5 ? M[ch] + (L[ch] - M[ch]) * (t - 0.5) * 2 : D[ch] + (M[ch] - D[ch]) * t * 2;
+    d8[o + 3] = Math.round(a * 235);
+  }
+  x.putImageData(img, 0, 0);
   c = cv; cuCache.set(key, c); if (cuCache.size > 120) cuCache.delete(cuCache.keys().next().value);
   return c;
 }
 
 // ---------------------------------------------------------------- storm structures
-const stCache = new Map();
-// Build a storm cloud sprite. Native size ~420 px wide; drawn scaled with distance.
+// Storm clouds are one density field per storm (anvil, billowing towers, striated updraft
+// base, wall cloud, shelf cloud), lit from the upper left using the field's own gradient,
+// with soft alpha edges. The geometry (tone + alpha) is cached per storm shape; colouring
+// with the current sky palette is a cheap second pass, so changing light costs little.
+const geoCache = new Map(), stCache = new Map();
 export function stormSprite(s, pal, flip = false) {
-  const tb = s.tornado ? 1 : 0;
-  const ib = Math.round(s.intensity * 6);
-  const key = `${s.id}:${s.type}:${ib}:${s.stage}:${pal.key}:${flip}:${tb}`;
+  const ib = Math.round(s.intensity * 6), tb = s.tornado ? 1 : 0;
+  const gkey = `${s.id}:${s.type}:${ib}:${s.stage}:${tb}`;
+  const key = gkey + ':' + pal.key + ':' + flip;
   let o = stCache.get(key); if (o) return o;
-  o = buildStorm(s, pal, flip);
+  let g = geoCache.get(gkey);
+  if (!g) { g = stormGeometry(s); geoCache.set(gkey, g); if (geoCache.size > 16) geoCache.delete(geoCache.keys().next().value); }
+  o = colourStorm(g, pal, flip);
   stCache.set(key, o); if (stCache.size > 24) stCache.delete(stCache.keys().next().value);
   return o;
 }
-function puff(x, px, py, rr, pal, lightDir = -1) {
-  disc(x, px - lightDir * rr * 0.12, py + rr * 0.14, rr, pal.dark);
-  disc(x, px, py, rr * 0.9, pal.mid);
-  disc(x, px + lightDir * rr * 0.28, py - rr * 0.3, rr * 0.55, pal.lit);
-}
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-// Storm clouds: a back layer (anvil) and a front layer (striated updraft base, shelf, wall
-// cloud) are procedural density fields shaded from their surface normals; the convective
-// towers are painted billow by billow as lit spheres. Everything is posterised into a
-// dithered pixel-art ramp built from the current sky lighting.
-function buildStorm(s, pal, flip) {
+function stormGeometry(s) {
   const r = mulberry(s.seed || s.id * 991);
   const I = s.intensity, type = s.type;
   const W = 440, Hh = 300, base = 214, ground = 300;
-  const [cv, x] = canvas(W, Hh);
-  const [rain, rx] = canvas(W, Hh);
   const dev = s.stage === 'developing' ? 0.72 : 1;
   const sc = type === 'supercell', sq = type === 'squall', mc = type === 'multicell';
   const towerX = sc ? 300 : sq ? 220 : 240;
-  const topY = base - (sc ? 190 : mc ? 150 : sq ? 128 : 138) * (0.55 + 0.45 * I) * dev;
-  const so = (s.seed || s.id) % 211;
-  const nz = (px, py, f) => texNoise(px * f + so * 3, py * f + so);
-  const T = new Float32Array(W * Hh).fill(-9); // tone buffer (-9 = empty)
-  const hgtOf = y => clamp((base - y) / (base - topY), 0, 1);
-  // shade a density field into the tone buffer using normals from its near-surface band
-  const shadeField = (D, extra) => {
-    for (let y = 1; y < Hh - 1; y++) for (let px = 1; px < W - 1; px++) {
-      const i = y * W + px, v = D[i]; if (v < 0.5) continue;
-      const bay = BAYER[(px & 3) + ((y & 3) << 2)] / 16;
-      if (v < 0.56 && bay > (v - 0.5) * 16) continue;
-      const c = j => Math.min(1, D[j]);
-      const gx = c(i + 1) - c(i - 1) + 0.5 * (c(i + 1 - W) - c(i - 1 - W) + c(i + 1 + W) - c(i - 1 + W));
-      const gy = c(i + W) - c(i - W) + 0.5 * (c(i + W + 1) - c(i - W + 1) + c(i + W - 1) - c(i - W - 1));
-      const gl = Math.hypot(gx, gy) || 1, rim = clamp(gl * 5, 0, 1);
-      const lit = (gx / gl) * 0.62 + (gy / gl) * 0.78; // light from the upper left
-      T[i] = 0.4 + lit * 0.3 * rim + hgtOf(y) * 0.3 + (nz(px, y, 1.4) - 0.5) * 0.25 + (extra ? extra(px, y) : 0);
-    }
-  };
-  // ---------------- back layer: anvil
-  const anvil = s.stage === 'developing' && !sc ? null : sc ? { x0: 4, x1: towerX + 56, y: topY - 6, th0: 30 + 30 * I, th1: 10 } : mc ? { x0: 40, x1: 380, y: topY + 6, th0: 18, th1: 8 } : sq ? { x0: -10, x1: 450, y: topY + 14, th0: 24, th1: 20 } : I > 0.45 ? { x0: towerX - 120, x1: towerX + 30, y: topY + 4, th0: 14, th1: 5 } : null;
-  if (anvil) {
-    const D = new Float32Array(W * Hh);
-    const { x0: ax0, x1: ax1, y: ay, th0, th1 } = anvil;
-    for (let px = Math.max(0, ax0 - 24); px < Math.min(W, ax1 + 34); px++) {
-      const t = clamp((px - ax0) / (ax1 - ax0), 0, 1);
-      const fadeR = 1 - smoothstep(0.96, 1.1, (px - ax0) / (ax1 - ax0));
-      const th = lerp(th1, th0, Math.pow(t, 0.7));
-      const top = ay - 4 * Math.sin(t * Math.PI) + (1 - t) * 6 - (sc ? 6 * smoothstep(0.8, 1, t) : 0);
-      const fadeL = smoothstep(-0.12, 0.08, (px - ax0) / (ax1 - ax0));
-      for (let y = Math.max(0, Math.floor(top - 6)); y < Math.min(Hh, top + th + 12); y++) {
-        const u = (y - top) / th;
-        const mam = I > 0.8 && sc ? Math.max(0, Math.sin(px * 0.3) * Math.sin(y * 0.8)) * 0.15 : 0; // mammatus lumps
-        const under = 1 + (nz(px, y, 0.7) - 0.5) * 0.6 + mam;
-        const v = (1 - Math.abs(u - 0.5) * 2 + 0.25) * fadeL * fadeR - (1 - fadeR) * 0.4 + (nz(px, y, 1.1) - 0.5) * 0.5 + (nz(px, y, 2.6) - 0.5) * 0.2 - (u > under ? 1 : 0);
-        D[y * W + px] = v;
-      }
-    }
-    shadeField(D, () => 0.05);
-  }
-  // ---------------- towers: billows painted as lit spheres
+  const topY = base - (sc ? 192 : mc ? 150 : sq ? 128 : 140) * (0.55 + 0.45 * I) * dev;
+  const so = ((s.seed || s.id) % 211) * 3;
+  const bill = (px, y, f = 1) => texNoise(px * 0.8 * f + so, y * 0.8 * f) * 0.55 + texNoise(px * 1.9 * f + so, y * 1.9 * f + 40) * 0.3 + texNoise(px * 4.3 * f, y * 4.3 * f + so) * 0.15;
+  // component list: each returns density (>0 inside) for a pixel
+  const comps = [];
   const towers = [];
-  if (sc) towers.push({ x: towerX, top: topY, w0: 54, w1: 72 });
-  else if (mc) { const n = 3 + Math.floor(r() * 2); for (let i = 0; i < n; i++) towers.push({ x: 110 + i * (240 / (n - 1)) + (r() - 0.5) * 20, top: topY + (i === 1 ? 0 : 20 + r() * 40), w0: 30 + r() * 10, w1: 40 + r() * 10 }); }
-  else if (sq) { for (let i = 0; i < 9; i++) towers.push({ x: 20 + i * 50 + (r() - 0.5) * 16, top: topY + 20 + r() * 30, w0: 26, w1: 34 + r() * 8 }); }
-  else towers.push({ x: towerX, top: topY, w0: 30 + I * 10, w1: 38 + I * 14 });
+  if (sc) towers.push({ x: towerX, top: topY, w0: 92, w1: 74 });
+  else if (mc) { const n = 3 + (r() < 0.5 ? 1 : 0); for (let i = 0; i < n; i++) towers.push({ x: 120 + i * (230 / (n - 1)) + (r() - 0.5) * 20, top: topY + (i === 1 ? 0 : 18 + r() * 40), w0: 56 + r() * 12, w1: 46 + r() * 10 }); }
+  else if (sq) for (let i = 0; i < 8; i++) towers.push({ x: 30 + i * 55 + (r() - 0.5) * 16, top: topY + 18 + r() * 34, w0: 44, w1: 36 + r() * 8 });
+  else towers.push({ x: towerX, top: topY, w0: 54 + I * 16, w1: 44 + I * 14 });
+  // towers: overlapping noisy billows (cauliflower), lower billows in front of upper ones
   const puffs = [];
   for (const t of towers) {
-    for (let y = base - 6; y > t.top + t.w1 * 0.45; y -= t.w0 * 0.36) {
+    for (let y = base - 8; y > t.top + t.w1 * 0.6; y -= t.w0 * 0.42) {
       const f = clamp((base - y) / (base - t.top), 0, 1), hw = lerp(t.w0, t.w1, f);
-      const n = 3 + (r() < 0.5 ? 1 : 0);
-      for (let k = 0; k < n; k++) puffs.push([t.x + (k / (n - 1) - 0.5) * hw * 1.2 + (r() - 0.5) * hw * 0.25, y + (r() - 0.5) * 10, hw * (0.38 + r() * 0.22)]);
+      const n = 3 + (r() < 0.6 ? 1 : 0);
+      for (let k = 0; k < n; k++) puffs.push([t.x + (k / (n - 1) - 0.5) * hw * 1.0 + (r() - 0.5) * hw * 0.3, y + (r() - 0.5) * 12, hw * (0.5 + r() * 0.3)]);
     }
-    // cauliflower crown
     const cr = t.w1;
-    puffs.push([t.x - cr * 0.5, t.top + cr * 0.62, cr * 0.42], [t.x + cr * 0.5, t.top + cr * 0.58, cr * 0.44], [t.x + (r() - 0.5) * 8, t.top + cr * 0.4, cr * 0.48]);
-    for (let k = 0; k < 4; k++) puffs.push([t.x + (k - 1.5) * cr * 0.34, t.top + cr * (0.18 + r() * 0.12), cr * (0.2 + r() * 0.1)]);
+    puffs.push([t.x - cr * 0.55, t.top + cr * 0.7, cr * 0.5], [t.x + cr * 0.5, t.top + cr * 0.65, cr * 0.52], [t.x + (r() - 0.5) * 8, t.top + cr * 0.45, cr * 0.58]);
+    for (let k = 0; k < 3; k++) puffs.push([t.x + (k - 1) * cr * 0.42, t.top + cr * (0.25 + r() * 0.15), cr * (0.3 + r() * 0.12)]);
   }
-  // paint from the top down so lower billows overlap the ones above them
-  puffs.sort((a, b) => a[1] - b[1]);
-  for (const [cx, cy, rad] of puffs) {
-    const pv = (r() - 0.5) * 0.12;
-    const x0 = Math.max(0, Math.floor(cx - rad - 3)), x1 = Math.min(W - 1, Math.ceil(cx + rad + 3));
-    const y0 = Math.max(0, Math.floor(cy - rad - 3)), y1 = Math.min(base + 1, Math.ceil(cy + rad + 3));
-    for (let y = y0; y < y1; y++) for (let px = x0; px <= x1; px++) {
-      const dx = (px - cx) / rad, dy = (y - cy) / rad;
-      const rr = Math.hypot(dx, dy) - (nz(px, y, 1.6) - 0.5) * 0.35;
-      if (rr > 1) continue;
-      const bay = BAYER[(px & 3) + ((y & 3) << 2)] / 16;
-      if (rr > 0.93 && bay > (1 - rr) * 14) continue;
-      const nzv = Math.sqrt(Math.max(0, 1 - rr * rr));
-      const lit = -dx * 0.5 - dy * 0.62 + nzv * 0.6; // sphere normal · light
-      T[y * W + px] = 0.12 + lit * 0.4 + hgtOf(y) * 0.38 + clamp((towerX - px) / 200, -0.5, 0.5) * 0.22 + pv - (rr > 0.86 ? 0.06 : 0);
+  comps.push((px, y) => {
+    let d = -1;
+    for (const [cx, cy, rr] of puffs) {
+      const dx = px - cx, dy = y - cy; if (dx > rr * 1.3 || dx < -rr * 1.3 || dy > rr * 1.3 || dy < -rr * 1.3) continue;
+      const v = 1 - Math.hypot(dx, dy) / rr;
+      const h = clamp(0.5 + 0.5 * (v - d) / 0.3, 0, 1); d = d + (v - d) * h + 0.3 * h * (1 - h); // smooth union
+    }
+    return d > -0.4 ? d + (bill(px, y, 1.1) - 0.5) * 0.55 : -1;
+  });
+  const anv = s.stage === 'developing' && !sc ? null : sc ? { x0: towerX - 280, x1: towerX + 46, y: topY - 8, th0: 52 + 26 * I, th1: 14 } : mc ? { x0: 30, x1: 400, y: topY + 2, th0: 30, th1: 12 } : sq ? { x0: -20, x1: 460, y: topY + 8, th0: 34, th1: 26 } : I > 0.45 ? { x0: towerX - 140, x1: towerX + 40, y: topY, th0: 24, th1: 10 } : null;
+  if (anv) comps.push((px, y) => {
+    if (px < anv.x0 - 10 || px > anv.x1 + 20 || y < anv.y - 14 || y > anv.y + anv.th0 + 26) return -1;
+    const t = clamp((px - anv.x0) / (anv.x1 - anv.x0), 0, 1), th = lerp(anv.th1, anv.th0, Math.pow(t, 0.8));
+    const top = anv.y + (1 - t) * 8 - (sc ? 10 * smoothstep(0.82, 0.97, t) : 0); // overshooting top over the updraft
+    const mam = sc && I > 0.75 ? Math.max(0, texNoise(px * 1.6, 300) - 0.5) * 14 * Math.sin(t * Math.PI) : 0; // mammatus
+    const u = (y - top) / (th + mam);
+    const fib = texNoise(px * 0.35 + so, y * 2.2) * 0.6 + texNoise(px * 0.9, y * 4 + so) * 0.4; // fibrous, wind-stretched ice cloud
+    const v = (1 - Math.abs(u - 0.5) * 2) * 1.3 + 0.15 + (fib - 0.5) * 0.8 + (bill(px, y) - 0.5) * 0.45 * t;
+    const endR = Math.max(0, (px - anv.x1) / 14); // rounded downstream-facing end over the tower
+    return v * smoothstep(0, 0.16, t) - smoothstep(0.86, 1.0, t) * Math.abs(u - 0.5) * 2 - endR * endR * 2 - (t < 0.02 ? 1 : 0);
+  });
+  if (sc && s.stage !== 'developing') comps.push((px, y) => { // striated "mothership" updraft base
+    const cx = towerX - 26;
+    if (y < base - 80 || y > base + 2 || Math.abs(px - cx) > 190) return -1;
+    const f = (base - y) / 80, hw = lerp(160, 74, Math.pow(f, 0.7)), q = (px - cx) / hw;
+    const stri = Math.sin((y + Math.sin(px * 0.018) * 6) * 0.42) * 0.05; // stacked plates
+    return 1 - q * q + stri + (bill(px, y * 1.4) - 0.5) * 0.6 - (f > 0.85 ? (f - 0.85) * 4 : 0);
+  });
+  if (sq) comps.push((px, y) => { // shelf cloud: layered wedge along the leading edge
+    if (y < base - 54 || y > base + 18) return -1;
+    const lead = 10 + (y - (base - 54)) * 0.9 + Math.sin(px * 0.02) * 6;
+    const tier = Math.sin(y * 0.5) * 0.18;
+    return clamp((px - lead) / 26, -1, 1) + 0.25 + tier + (bill(px, y * 1.5) - 0.5) * 0.5 - (y > base ? (y - base) / 10 + (px > 140 ? 1.2 : 0) : 0);
+  });
+  const wx = towerX + 18, wallDepth = sc ? (I > 0.7 ? 32 : 16) : 0;
+  const low = []; // components allowed below the flat base
+  if (wallDepth) low.push((px, y) => { // lowered wall cloud
+    if (y < base - 10 || y > base + wallDepth + 8 || Math.abs(px - wx) > 70) return -1;
+    const dy = Math.max(0, y - base), hw = Math.max(6, 48 - dy * 1.1), q = (px - wx) / hw;
+    return 1 - q * q - Math.pow(dy / wallDepth, 2) * 1.1 + (bill(px, y, 1.4) - 0.5) * 0.5;
+  });
+  if (sc && I > 0.6) low.push((px, y) => { // inflow tail feeding the wall cloud
+    if (px < wx - 170 || px > wx - 30 || y < base - 2 || y > base + 14) return -1;
+    const t = (wx - 30 - px) / 140, y0 = base + 2 + t * 4, h = 7 * (1 - t) + 2;
+    return 0.9 - t * 0.4 - Math.abs(y - y0 - h / 2) / (h / 2) * 0.8 + (bill(px, y, 1.6) - 0.5) * 0.6;
+  });
+  // density grid
+  const D = new Float32Array(W * Hh);
+  for (let y = 0; y < Hh; y++) for (let px = 0; px < W; px++) {
+    let d = -1;
+    for (const c of comps) { const v = c(px, y); if (v > d) d = v; }
+    // flat, slightly ragged base; only the wall cloud and inflow tail hang below it
+    if (!sq && y > base - 3 + (texNoise(px * 1.5, 7) - 0.5) * 4) d = Math.min(d, (base + 1 - y) * 0.3);
+    for (const c of low) { const v = c(px, y); if (v > d) d = v; }
+    d -= Math.max(0, (14 - px) / 14, (px - (W - 15)) / 14, (10 - y) / 10) * 1.5; // never touch the sprite edges
+    D[y * W + px] = d;
+  }
+  // tone + alpha from the field: lit from the upper left; darker toward the base
+  const T = new Float32Array(W * Hh).fill(-9), AL = new Float32Array(W * Hh);
+  const hgt = y => clamp((base - y) / (base - topY), 0, 1);
+  for (let y = 2; y < Hh - 2; y++) for (let px = 2; px < W - 2; px++) {
+    const i = y * W + px, d = D[i]; if (d <= 0) continue;
+    const c = j => clamp(D[j], 0, 0.6);
+    const gx = c(i + 2) - c(i - 2), gy = c(i + 2 * W) - c(i - 2 * W), gl = Math.hypot(gx, gy);
+    const rim = clamp(gl * 6, 0, 1);
+    const lit = gl > 0 ? (gx / gl) * 0.55 + (gy / gl) * 0.83 : 0; // normal points down the gradient: light from upper left
+    const deep = clamp(d * 1.4, 0, 1);
+    let tone = 0.32 + hgt(y) * 0.3 + lit * 0.3 * rim - deep * 0.1 + (texNoise(px * 3.1 + so, y * 3.1) - 0.5) * 0.12;
+    if (y > base - 22) tone -= smoothstep(base - 22, base, y) * 0.28; // shadowed underside
+    T[i] = tone; AL[i] = smoothstep(0, 0.22, d);
+  }
+  // precipitation shafts (alpha + hail weight), coloured later
+  const RA = new Float32Array(W * Hh), RH = new Float32Array(W * Hh);
+  if (s.stage !== 'developing' || I > 0.3) {
+    const rx0 = sc ? 70 : sq ? 40 : towerX - 80, rx1 = sc ? wx - 52 : sq ? 430 : towerX + 30;
+    for (let px = Math.max(0, rx0 - 24); px < Math.min(W, rx1 + 24); px++) {
+      const edge = smoothstep(0, 1, clamp(Math.min((px - rx0) / 40, (rx1 - px) / 40), 0, 1));
+      for (let y = base - 4; y < ground; y++) {
+        const slant = px + (y - base) * 0.35;
+        const streak = 0.5 + 0.5 * texNoise(slant * 0.8, y * 0.05 + so);
+        const a = edge * streak * (1 - smoothstep(ground - 40, ground, y) * 0.45) * (0.35 + 0.6 * I);
+        RA[y * W + px] = clamp(a, 0, 0.9);
+        RH[y * W + px] = sc && I > 0.75 ? clamp(1 - Math.abs(px - (rx1 - 40)) / 30, 0, 1) * 0.45 : 0;
+      }
     }
   }
-  // ---------------- front layer: striated updraft base, shelf cloud, wall cloud, inflow tail
-  const F = new Float32Array(W * Hh);
-  let front = false;
-  if (sc && s.stage !== 'developing') {
-    front = true;
-    for (let y = base - 74; y < base; y++) {
-      const f = (base - y) / 74, hw = lerp(150, 62, Math.pow(f, 0.75));
-      for (let px = Math.max(0, Math.floor(towerX - 20 - hw - 24)); px < Math.min(W, towerX - 20 + hw + 24); px++) F[y * W + px] = 1.05 - Math.abs(px - (towerX - 20)) / hw + (nz(px, y * 2, 0.5) - 0.5) * 0.45 - (f > 0.8 ? (f - 0.8) * 3 : 0);
-    }
-  }
-  if (sq) {
-    front = true;
-    for (let y = base - 46; y < base + 16; y++) for (let px = 0; px < W; px++) {
-      const lead = 16 + (y - (base - 46)) * 0.9 + Math.sin(px * 0.02) * 6;
-      F[y * W + px] = clamp((px - lead) / 30, -1, 1) + 0.3 + (nz(px, y, 0.8) - 0.5) * 0.45 - (y > base ? (y - base) / 14 + (px > 120 ? 1 : 0) : 0);
-    }
-  }
-  const wx = towerX + 18, wallDepth = sc ? (I > 0.7 ? 30 : 16) : 0;
-  if (wallDepth) {
-    front = true;
-    for (let y = base - 6; y < base + wallDepth + 2; y++) for (let px = wx - 50; px < wx + 50; px++) { const v = 1 - Math.abs(px - wx) / (46 - Math.max(0, y - base) * 0.9) - Math.max(0, y - base) / (wallDepth + 4) * 0.6 + (nz(px, y, 1.4) - 0.5) * 0.4; const i = y * W + px; if (v > F[i]) F[i] = v; }
-    if (I > 0.6) for (let px = wx - 150; px < wx - 40; px++) { const t = (wx - 40 - px) / 110; const y0 = base + 2 + t * 4, h = 6 * (1 - t) + 2; for (let y = Math.floor(y0); y < y0 + h; y++) { const v = 0.75 - t * 0.2 + (nz(px, y, 1.6) - 0.5) * 0.6; const i = y * W + px; if (v > F[i]) F[i] = v; } }
-  }
-  if (front) shadeField(F, (px, y) => (sc && y < base ? Math.sin(y * 0.55 + Math.sin(px * 0.03) * 2) * 0.1 : sq ? Math.sin(y * 0.42) * 0.1 : 0));
-  // ---------------- dark, slightly ragged cloud base
-  for (let px = 0; px < W; px++) {
-    const by = base + (nz(px, 0, 1.5) - 0.5) * 4;
-    for (let y = Math.floor(base - 12); y < Hh; y++) {
-      const i = y * W + px; if (T[i] === -9) continue;
-      const inWall = wallDepth && Math.abs(px - wx) < 50 && y < base + wallDepth + 2;
-      if (y > by && !inWall && !(sq && y < base + 16) && !(sc && px < wx - 40 && px > wx - 150 && y < base + 12)) { T[i] = -9; continue; }
-      T[i] -= 0.3 * clamp((y - base + 12) / 12, 0, 1);
-    }
-  }
-  // ---------------- posterise
-  const rampC = [mix(pal.base, '#000000', 0.3), pal.base, mix(pal.base, pal.dark, 0.5), pal.dark, mix(pal.dark, pal.mid, 0.5), pal.mid, mix(pal.mid, pal.lit, 0.55), pal.lit].map(rgb);
-  const N = rampC.length - 1;
+  return { W, Hh, T, AL, RA, RH, base, ground, towerX, wallX: wx };
+}
+function colourStorm(g, pal, flip) {
+  const { W, Hh, T, AL, RA, RH } = g;
+  const [cv, x] = canvas(W, Hh), [rain, rx] = canvas(W, Hh);
+  const ramp = [mix(pal.base, '#000000', 0.3), pal.base, mix(pal.base, pal.dark, 0.5), pal.dark, mix(pal.dark, pal.mid, 0.5), pal.mid, mix(pal.mid, pal.lit, 0.55), pal.lit].map(rgb);
+  const N = ramp.length - 1;
   const img = x.createImageData(W, Hh), d8 = img.data;
   for (let i = 0; i < T.length; i++) {
     const tone = T[i]; if (tone === -9) continue;
-    const px = i % W, y = (i / W) | 0;
-    const lv = clamp(Math.floor(tone * N + BAYER[(px & 3) + ((y & 3) << 2)] / 16 - 0.25), 0, N), c = rampC[lv], o = i * 4;
-    d8[o] = c[0]; d8[o + 1] = c[1]; d8[o + 2] = c[2]; d8[o + 3] = 255;
+    const f = clamp(tone * N, 0, N - 0.0001), lv = f | 0, k = f - lv, c0 = ramp[lv], c1 = ramp[lv + 1], o = (flip ? (((i / W) | 0) * W + (W - 1 - i % W)) : i) * 4;
+    d8[o] = c0[0] + (c1[0] - c0[0]) * k; d8[o + 1] = c0[1] + (c1[1] - c0[1]) * k; d8[o + 2] = c0[2] + (c1[2] - c0[2]) * k; d8[o + 3] = AL[i] * 255;
   }
   x.putImageData(img, 0, 0);
-  // ---------------- precipitation shafts (soft, streaked, fading near the ground)
-  if (s.stage !== 'developing' || I > 0.3) {
-    const rx0 = sc ? 70 : sq ? 40 : towerX - 80, rx1 = sc ? wx - 52 : sq ? 430 : towerX + 30;
-    const rimg = rx.createImageData(W, Hh), r8 = rimg.data;
-    const rc = rgb(mix(pal.dark, pal.base, 0.35)), hc = rgb(mix(pal.mid, '#8ab8a8', 0.5));
-    for (let px = Math.max(0, rx0 - 20); px < Math.min(W, rx1 + 20); px++) {
-      const edge = clamp(Math.min((px - rx0) / 34, (rx1 - px) / 34), 0, 1);
-      for (let y = base - 4; y < ground; y++) {
-        const slant = px + (y - base) * 0.35;
-        const streak = 0.55 + 0.45 * texNoise(slant * 0.8, y * 0.05 + so);
-        const fadeG = 1 - smoothstep(ground - 30, ground, y) * 0.35;
-        const a = edge * streak * fadeG * (0.35 + 0.6 * I);
-        const hk = sc && I > 0.75 ? clamp(1 - Math.abs(px - (rx1 - 40)) / 30, 0, 1) * 0.45 : 0;
-        const o = (y * W + px) * 4;
-        r8[o] = lerp(rc[0], hc[0], hk); r8[o + 1] = lerp(rc[1], hc[1], hk); r8[o + 2] = lerp(rc[2], hc[2], hk); r8[o + 3] = Math.round(clamp(a, 0, 0.92) * 255);
-      }
-    }
-    rx.putImageData(rimg, 0, 0);
+  const rimg = rx.createImageData(W, Hh), r8 = rimg.data;
+  const rc = rgb(mix(pal.dark, pal.base, 0.35)), hc = rgb(mix(pal.mid, '#8ab8a8', 0.5));
+  for (let i = 0; i < RA.length; i++) {
+    if (!RA[i]) continue;
+    const hk = RH[i], o = (flip ? (((i / W) | 0) * W + (W - 1 - i % W)) : i) * 4;
+    r8[o] = lerp(rc[0], hc[0], hk); r8[o + 1] = lerp(rc[1], hc[1], hk); r8[o + 2] = lerp(rc[2], hc[2], hk); r8[o + 3] = RA[i] * 255;
   }
-  const out = { cv, rain, w: W, h: Hh, base, ground, towerX, wallX: towerX + 18 };
-  if (flip) {
-    const [f, fx] = canvas(W, Hh); fx.translate(W, 0); fx.scale(-1, 1); fx.drawImage(cv, 0, 0);
-    const [fr, frx] = canvas(W, Hh); frx.translate(W, 0); frx.scale(-1, 1); frx.drawImage(rain, 0, 0);
-    out.cv = f; out.rain = fr; out.towerX = W - out.towerX; out.wallX = W - out.wallX;
-  }
-  return out;
+  rx.putImageData(rimg, 0, 0);
+  return { cv, rain, w: W, h: Hh, base: g.base, ground: g.ground, towerX: flip ? W - g.towerX : g.towerX, wallX: flip ? W - g.wallX : g.wallX };
 }
 
-// Overcast deck texture (tileable horizontally)
+// Overcast storm deck (tileable horizontally, 512 px): a painterly cloud field. Billowing
+// density from layered noise, a lumpy base with mammatus and scud, lit from beneath by the
+// low sun (warm glow) and shaded toward the top; soft alpha so the sky glows through gaps.
 const ocCache = new Map();
-export function overcast(pal, rough = 0.5) {
-  const key = pal.key + rough.toFixed(1);
+export function overcast(pal, rough = 0.5, glow = 0) {
+  const g = Math.round(glow * 5) / 5;
+  const key = pal.key + rough.toFixed(1) + g;
   let c = ocCache.get(key); if (c) return c;
   const W = 512, Hh = 150;
   const [cv, x] = canvas(W, Hh);
-  const r = mulberry(Math.round(rough * 100) + 7);
-  // dark deck body with a dithered vertical gradient
-  const top = mix(pal.base, pal.dark, 0.25), low = mix(pal.dark, pal.mid, 0.25);
-  for (let y = 0; y < 96; y++) for (let xx = 0; xx < W; xx++) {
-    const n = texNoise(xx * 0.6, y * 1.6) - 0.5;
-    const t = y / 96 + n * 0.35 + ((xx + y) % 2 ? 0.04 : -0.04);
-    P(x, xx, y, t < 0.35 ? top : t < 0.7 ? mix(top, low, 0.5) : low);
+  const img = x.createImageData(W, Hh), d8 = img.data;
+  const C = {
+    top: rgb(mix(pal.base, '#000000', 0.15)), deep: rgb(pal.base), dark: rgb(pal.dark), mid: rgb(mix(pal.dark, pal.mid, 0.55)),
+    rim: rgb(pal.mid), warm: rgb(mix(mix(pal.lit, '#ff9a58', 0.55), pal.mid, 0.2)),
+  };
+  const lerp3 = (A, B, t, o) => { o[0] = A[0] + (B[0] - A[0]) * t; o[1] = A[1] + (B[1] - A[1]) * t; o[2] = A[2] + (B[2] - A[2]) * t; return o; };
+  const tmp = [0, 0, 0], tmp2 = [0, 0, 0];
+  const dens = (xx, y) => {
+    const yn = y / Hh;
+    const base = 104 + (texNoise(xx * 0.5, 40) - 0.5) * 34 * (0.6 + rough) + (texNoise(xx * 2, 90) - 0.5) * 10;
+    const n = texNoise(xx * 0.5, y * 1.1) * 0.55 + texNoise(xx * 1, y * 2.2 + 50) * 0.3 + texNoise(xx * 2, y * 4 + 120) * 0.15;
+    const mam = Math.max(0, texNoise(xx * 1, 200) - 0.45) * Math.max(0, 1 - Math.abs(y - base + 6) / 12) * 0.9 * rough; // mammatus lumps
+    return n + (1 - yn) * 0.55 + mam - 0.35 - smoothstep(base - 14, base + 10, y) * 1.1;
+  };
+  for (let y = 0; y < Hh; y++) for (let xx = 0; xx < W; xx++) {
+    const d = dens(xx, y);
+    const a = smoothstep(0.08, 0.42, d);
+    if (a <= 0.004) continue;
+    const below = dens(xx, y + 4), above = dens(xx, y - 4);
+    const under = clamp((d - below) * 2.2, 0, 1); // underside facing the low sun / horizon
+    const yn = y / Hh;
+    // body: darkest high up, mid tones lower, billows catch light on their lower flanks
+    let col = lerp3(C.top, C.deep, clamp(yn * 1.8, 0, 1), tmp);
+    col = lerp3(col, C.dark, clamp((d - above) * 1.5 + yn * 0.6, 0, 1), tmp);
+    col = lerp3(col, C.mid, clamp(under * 0.8 * yn, 0, 1), tmp);
+    if (g > 0) col = lerp3(col, C.warm, clamp(under * yn * yn * g * 1.6, 0, 0.85), tmp2);
+    const edge = 1 - smoothstep(0.08, 0.3, d); // thin edges are lit through
+    col = lerp3(col, C.rim, edge * 0.45, tmp);
+    const o = (y * W + xx) * 4;
+    d8[o] = col[0]; d8[o + 1] = col[1]; d8[o + 2] = col[2]; d8[o + 3] = Math.round(255 * a);
   }
-  // rounded billows along the underside (wrapping horizontally so the texture tiles)
-  const puffs = [];
-  for (let i = 0; i < 46; i++) puffs.push([r() * W, 84 + r() * 26 * rough + r() * 10, 9 + r() * 16]);
-  puffs.sort((a, b) => a[1] - b[1]);
-  for (const [px, py, rr] of puffs) for (const off of [-W, 0, W]) {
-    const cx = px + off; if (cx < -rr || cx > W + rr) continue;
-    for (let y = Math.floor(py - rr); y <= py + rr; y++) for (let xx = Math.floor(cx - rr); xx <= cx + rr; xx++) {
-      if (xx < 0 || xx >= W || y < 0 || y >= Hh) continue;
-      const dx = (xx - cx) / rr, dy = (y - py) / rr, d = dx * dx + dy * dy;
-      if (d > 1) continue;
-      const sh = dy * 0.7 - dx * 0.2 + (texNoise(xx * 1.4, y * 1.4) - 0.5) * 0.6;
-      P(x, xx, y, sh > 0.45 ? pal.base : sh > 0.05 ? mix(pal.base, pal.dark, 0.55) : sh > -0.4 ? pal.dark : mix(pal.dark, pal.mid, 0.45));
-    }
-  }
-  // ragged scud fringe
-  for (let xx = 0; xx < W; xx++) { const L = 100 + Math.floor(texNoise(xx * 0.9, 3) * 30 * rough); for (let y = L; y < L + 4; y++) if ((xx * 7 + y * 3) % 5 < 2) P(x, xx, y, pal.base); }
-  c = cv; ocCache.set(key, c); if (ocCache.size > 8) ocCache.delete(ocCache.keys().next().value);
+  x.putImageData(img, 0, 0);
+  c = cv; ocCache.set(key, c); if (ocCache.size > 10) ocCache.delete(ocCache.keys().next().value);
   return c;
 }
 
@@ -446,7 +448,7 @@ export function drawTornado(ctx, x, topY, groundY, s, T, t, pal, flash = 0, opts
     const ang = t * (3.2 / (0.6 + h1)) + h3 * TAU;
     const front = Math.sin(ang);
     const px = (lofted ? cxAt(fH) : gx) + Math.cos(ang) * rad, py = groundY - hy - front * rad * 0.12;
-    const sz = Math.max(1, Math.round((h4 > 0.85 ? 2 : 1) * Math.min(2, s)));
+    const sz = h4 > 0.9 && s > 0.8 ? 2 : 1;
     ctx.globalAlpha = clamp((front > 0 ? 0.85 : 0.4) * str1 * (lofted ? 1 - life * 0.6 : 1), 0, 1);
     ctx.fillStyle = h4 > 0.6 ? '#141210' : h4 > 0.3 ? '#2c2620' : '#3e362e';
     ctx.fillRect(Math.round(px), Math.round(py), sz, h4 > 0.93 ? 1 : sz);

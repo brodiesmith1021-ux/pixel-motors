@@ -15,10 +15,10 @@ import { audio } from '../audio/audio.js';
 import { routePoint } from '../world/route.js';
 import { painted, MENU_ART, fitRect } from '../render/scene-art.js';
 
-export const VERSION = 'v0.9.6';
+export const VERSION = 'v0.9.7';
 
 // A fixed, hand-tuned storm for the title scene (not part of any save).
-const DEMO = { id: 90001, seed: 4242, type: 'supercell', intensity: 0.96, stage: 'mature', radius: 18, dir: 60, tornado: { ef: 3, strength: 1, age: 4 } };
+const DEMO = { id: 90001, seed: 4242, type: 'supercell', intensity: 0.96, stage: 'mature', radius: 18, dir: 60, tornado: { ef: 3, strength: 1, age: 4, width: 0.75, rope: 0 } };
 
 export const menuScene = {
   enter() {
@@ -30,10 +30,12 @@ export const menuScene = {
     this.cam = { x, sx: W / 2, t: 0 };
     const at = (d, fx) => x + (fx * W - W / 2) / (depthS(d) * 20);
     Wd.extraProps = [
-      { kind: 'mid', type: 'windmill', X: at(95, 0.4), o: { seed: 3 } },
-      { kind: 'mid', type: 'barn', X: at(95, 0.5), o: { seed: 5, variant: 0 } },
-      { kind: 'mid', type: 'tree', X: at(95, 0.57), o: { seed: 11 } },
-      { kind: 'farm', type: 'tree', X: at(220, 0.66), o: { seed: 4 } },
+      { kind: 'near', type: 'windmill', X: at(42, 0.36), o: { seed: 3 } },
+      { kind: 'near', type: 'barn', X: at(42, 0.47), o: { seed: 5, variant: 0 } },
+      { kind: 'mid', type: 'silo', X: at(95, 0.53), o: { seed: 2 } },
+      { kind: 'mid', type: 'tree', X: at(95, 0.3), o: { seed: 11 } },
+      { kind: 'farm', type: 'tree', X: at(220, 0.68), o: { seed: 4 } },
+      { kind: 'farm', type: 'farmhouse', X: at(220, 0.85), o: { seed: 6, variant: 1 } },
     ];
     for (let i = 0; i < 12; i++) Wd.extraProps.push({ kind: 'roadside', type: 'fence', X: at(8, 0.4) + i * 6, o: {} });
     Wd.pasture = true; Wd.noPoles = true;
@@ -154,7 +156,7 @@ export const menuScene = {
     if (this.painted) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, 360); return; }
     DEMO.tornado.age = 4 + this.t * 0.05;
     // sunset behind the storm: golden light low in the west under the anvil
-    const storm = { s: DEMO, along: 1.6, cross: 22, flip: false, torScr: { mode: 'sky', x: W * 0.6, km: 22 } };
+    const storm = { s: DEMO, along: 2.2, cross: 15, flip: false, torScr: { mode: 'sky', x: W * 0.62, km: 15 }, torX: W * 0.66, torTop: 96, torScale: 1.25 };
     this.view.render(ctx, W, {
       cam: this.cam, hour: 20.15, annual: 0.55, cover: 0.68, gloom: 0.2, fog: 0, heat: 0, storms: [storm], dt: 1 / 60,
       wet: 0.1, snowCover: 0, visibility: 1100, wind: 22, windX: -40, rain: 0, snow: 0, hail: 0, traffic: [], debris: [],
