@@ -3,7 +3,7 @@
 // LIVE (real NOAA/NASA data) and ARCHIVE (real historical NEXRAD mosaics).
 import { View, drawBaseMap, mx, my, lonOf, latOf, pointInState } from './geo.js';
 import { TYPES, RADAR_SITES, nearestSite, stormTitle, intensityLabel, stormTop, threatOf, cellName, isLand, TOR_WIND } from '../weather/engine.js';
-import { CITIES, REGIONS, REGION } from '../data/regions.js';
+import { CITIES, MAP_LABELS, REGIONS, REGION } from '../data/regions.js';
 import { clamp, lerp, el, esc, haversine, bearing, compass, DEG, texNoise, rgb, smoothstep, offsetLL } from '../core/util.js';
 import { game, fmtSpeed, fmtDist, fmtAlt, fmtTime, fmtDate, fmtTemp, fmtWind, settings, hasResearch, hasEquip, gameDate } from '../core/state.js';
 import * as live from '../weather/live.js';
@@ -119,7 +119,7 @@ class RadarScreen {
     zb('plus', 'Zoom in', () => this.zoomBy(1.6));
     zb('minus', 'Zoom out', () => this.zoomBy(1 / 1.6));
     zb('locate', 'Your location', () => { const p = this.player && this.player(); if (p) this.focusOn(p.lat, p.lon, 6.5); });
-    zb('map', 'Whole country', () => { this.view.fit(-126, 23.5, -66, 50); this.dirty = this.fieldDirty = true; this.requestLive(); });
+    zb('map', 'Whole country', () => { this.view.fit(-127, 20.5, -65, 51.5); this.dirty = this.fieldDirty = true; this.requestLive(); });
     root.append(zoom);
     this.timebar = el('div', { class: 'timebar panel' }); root.append(this.timebar);
     this.tooltip = el('div', { class: 'panel', style: { position: 'absolute', padding: '6px 9px', fontSize: '12px', pointerEvents: 'none', display: 'none', fontFamily: 'var(--cond)', letterSpacing: '.04em' } });
@@ -336,7 +336,7 @@ class RadarScreen {
     this.canvas.width = Math.round(W * dpr); this.canvas.height = Math.round(H * dpr);
     const first = !this.view.w || this.view.w === W;
     this.view.resize(W, H);
-    if (first) this.view.fit(-126, 23.5, -66, 50, W < 700 ? 0.0 : 0.04);
+    if (first) this.view.fit(-127, 20.5, -65, 51.5, W < 700 ? 0.0 : 0.04);
     this.base = null; this.dirty = this.fieldDirty = true;
   }
 
@@ -501,11 +501,21 @@ class RadarScreen {
           }
         }
       }
-      // radar texture: geographically anchored speckle (~7 km and ~25 km) so echoes look grainy, not airbrushed
+      // radar texture, anchored to the ground so it moves with the map, not the screen:
+      //  - ~100 km and ~35 km noise break each echo into clusters, bands and gaps
+      //  - ~9 km and ~4 km speckle make it grainy, strongest on the ragged light-rain fringe
+      //  - scattered bright pixels give heavier cores their yellow/orange flecks
+      const gz = clamp(0.45 + (this.zoomLevel() - 3.5) * 0.25, 0.45, 1); // less pixel grain when zoomed out
       for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
-        const o = j * gw + i, d = dbz[o]; if (d <= 4) continue;
-        const n = (texNoise(lonX[i] * 400, latY[j] * 400) - 0.5) * 13 + (texNoise(lonX[i] * 110 + 50, latY[j] * 110) - 0.5) * 12;
-        dbz[o] = Math.max(0, d + n * Math.min(1, d / 25));
+        const o = j * gw + i, d = dbz[o]; if (d <= 3) continue;
+        const lo = lonX[i], la = latY[j];
+        const cl = (texNoise(lo * 30 + 11, la * 30) - 0.5) + (texNoise(lo * 90 + 3, la * 90 + 5) - 0.5) * 0.8;
+        const fine = texNoise(lo * 380, la * 380), grain = texNoise(lo * 900 + 1, la * 900 + 2);
+        const fringe = 1 - smoothstep(10, 34, d);
+        let nd = d * (0.86 + 0.62 * cl) + ((fine - 0.5) * 8 + (grain - 0.5) * (3 + 7 * fringe)) * gz;
+        if (fine > 0.78 && nd > 28) nd += (fine - 0.78) * 40;
+        if (snow[o]) nd = Math.min(nd * 0.82, 38); // snow rarely returns above ~35 dBZ
+        dbz[o] = Math.max(0, nd);
       }
       if (this.mode === 'velocity') this.colorVelocity(D, dbz, gw, gh, lonX, latY, systems);
       else {
@@ -711,7 +721,7 @@ class RadarScreen {
       const unl = game.unlocked.includes(R.id);
       ctx.beginPath();
       R.route.forEach(([la, lo], i) => { const [x, y] = v.toScreen(la, lo); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-      ctx.setLineDash(unl ? [] : [4, 4]); ctx.lineWidth = unl ? 2.2 : 1.4; ctx.strokeStyle = unl ? 'rgba(90,170,255,0.85)' : 'rgba(150,160,180,0.45)'; ctx.stroke(); ctx.setLineDash([]);
+      ctx.setLineDash(unl ? [] : [4, 4]); ctx.lineWidth = unl ? 1.6 : 1.1; ctx.strokeStyle = unl ? 'rgba(90,160,240,0.6)' : 'rgba(150,160,180,0.3)'; ctx.stroke(); ctx.setLineDash([]);
       if (z > 4.6) { const [la, lo] = R.route[0]; const [x, y] = v.toScreen(la, lo); ctx.font = '700 11px Barlow Condensed'; ctx.fillStyle = unl ? 'rgba(120,190,255,0.95)' : 'rgba(150,160,180,0.7)'; ctx.textAlign = 'left'; ctx.fillText(R.highway, x + 6, y - 6); }
     }
     // tornado damage tracks
@@ -721,7 +731,7 @@ class RadarScreen {
       ctx.strokeStyle = k.t1 ? 'rgba(200,200,210,0.6)' : 'rgba(255,80,60,0.9)'; ctx.lineWidth = 1.5 + k.ef * 0.6; ctx.stroke();
     }
     // lightning
-    if (sim && this.mode === 'reflectivity' && z > 3.4) {
+    if (sim && this.mode === 'reflectivity' && z > 4.6) {
       for (const st of E.strikes) {
         const age = E.time - st.t; if (age > 12) continue;
         const [x, y] = v.toScreen(st.lat, st.lon); if (x < -5 || y < -5 || x > v.w + 5 || y > v.h + 5) continue;
@@ -770,16 +780,25 @@ class RadarScreen {
       ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.4; ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]);
       pts.forEach(([la, lo], i) => { if (!i) return; const [x, y] = v.toScreen(la, lo); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 2.2, 0, 7); ctx.fill(); });
     }
-    // cities
-    ctx.textAlign = 'left';
+    // country / sea labels, then cities: name to the left of a small dot, blue-grey text
+    ctx.textAlign = 'center';
+    for (const [name, la, lo, rank, kind] of MAP_LABELS) {
+      if (z < 2.6 + rank * 0.8 || z > 6.4) continue;
+      const [x, y] = v.toScreen(la, lo); if (x < -80 || y < -20 || x > v.w + 80 || y > v.h + 20) continue;
+      ctx.font = kind === 'sea' ? 'italic 500 12px Barlow, sans-serif' : '600 12px Barlow, sans-serif';
+      ctx.fillStyle = kind === 'sea' ? 'rgba(120,140,160,0.75)' : 'rgba(150,170,196,0.92)';
+      ctx.fillText(kind === 'sea' ? name : name.split('').join('\u200A'), x, y);
+    }
+    ctx.textAlign = 'right';
     for (const [name, la, lo, rank] of CITIES) {
       if (rank > 1 && z < 4.1 + (rank - 2) * 0.9) continue;
-      const [x, y] = v.toScreen(la, lo); if (x < -50 || y < -20 || x > v.w + 10 || y > v.h + 20) continue;
-      ctx.fillStyle = 'rgba(180,196,222,0.95)'; ctx.beginPath(); ctx.arc(x, y, 1.8, 0, 7); ctx.fill();
+      const [x, y] = v.toScreen(la, lo); if (x < -10 || y < -20 || x > v.w + 120 || y > v.h + 20) continue;
+      ctx.fillStyle = 'rgba(150,166,190,0.9)'; ctx.beginPath(); ctx.arc(x, y, 1.6, 0, 7); ctx.fill();
       ctx.font = `600 ${rank === 1 ? 13 : 12}px Barlow, sans-serif`;
-      ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(name, x + 5, y + 4.5);
-      ctx.fillStyle = 'rgba(170,186,214,0.95)'; ctx.fillText(name, x + 4, y + 3.5);
+      ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillText(name, x - 3, y + 5);
+      ctx.fillStyle = 'rgba(170,186,206,0.96)'; ctx.fillText(name, x - 4, y + 4);
     }
+    ctx.textAlign = 'left';
     // live observation labels
     if (this.source === 'live' && this.obs && z > 3.8) {
       ctx.font = '700 12px Barlow Condensed';
@@ -828,6 +847,12 @@ class RadarScreen {
         const rp = Math.max(14, Math.min(120, (s.type === 'squall' ? s.length / 2 : s.radius * 1.2) / v.kmPerPx(s.lat)));
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.lineDashOffset = -this.pulse * 12;
         ctx.beginPath(); ctx.arc(x, y, rp, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+        // projected path: line with a ring every 30 minutes for the next two hours
+        ctx.beginPath(); ctx.moveTo(x, y);
+        const marks = [];
+        for (let h = 0.5; h <= 2.01; h += 0.5) { const [la, lo] = E.project(s, h); const q = v.toScreen(la, lo); ctx.lineTo(q[0], q[1]); marks.push(q); }
+        ctx.strokeStyle = 'rgba(255,90,70,0.9)'; ctx.lineWidth = 2; ctx.stroke();
+        for (const [mx2, my2] of marks) { ctx.beginPath(); ctx.arc(mx2, my2, 4.5, 0, 7); ctx.fillStyle = 'rgba(20,10,10,0.6)'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; ctx.stroke(); }
         // motion vector
         const [la2, lo2] = E.project(s, 1); const [x2, y2] = v.toScreen(la2, lo2);
         ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x2, y2); ctx.stroke();
@@ -838,7 +863,7 @@ class RadarScreen {
     const hq = REGION.plains; const hqLL = routePoint(hq, hq.hq);
     const [hx, hy] = v.toScreen(hqLL[0], hqLL[1]);
     ctx.fillStyle = '#f4c34a'; star(ctx, hx, hy, 6.5); ctx.strokeStyle = '#1a1205'; ctx.lineWidth = 1; ctx.stroke();
-    if (z > 4.4) { ctx.font = '700 12px Barlow Condensed'; ctx.fillStyle = '#f4c34a'; ctx.fillText('STORMFRONT HQ', hx + 9, hy + 4); }
+    if (z > 4.4) { ctx.font = '700 12px Barlow Condensed'; ctx.fillStyle = '#f4c34a'; ctx.textAlign = 'center'; ctx.fillText('STORMFRONT HQ', hx, hy + 18); ctx.textAlign = 'left'; }
     const p = this.player && this.player();
     if (p) {
       const [px, py] = v.toScreen(p.lat, p.lon);
@@ -846,7 +871,7 @@ class RadarScreen {
       ctx.strokeStyle = 'rgba(90,160,255,0.5)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px, py, pr + 5, 0, 7); ctx.stroke();
       ctx.fillStyle = '#1d4fb8'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(px, py, 7, 0, 7); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(px, py, 2.5, 0, 7); ctx.fill();
-      if (z > 4) { ctx.font = '700 12px Barlow Condensed'; ctx.fillStyle = '#cfe0ff'; ctx.fillText('YOU', px + 11, py + 4); }
+      if (z > 4 && Math.hypot(px - hx, py - hy) > 26) { ctx.font = '700 12px Barlow Condensed'; ctx.fillStyle = '#cfe0ff'; ctx.fillText('YOU', px + 11, py + 4); }
     }
   }
 

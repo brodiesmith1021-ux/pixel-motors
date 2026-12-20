@@ -211,7 +211,7 @@ export class World {
             } else {
               const fx = Math.floor(X / 140), fid = hash2(fx, dcell, this.seed);
               const crop = p.crops[Math.floor(fid * p.crops.length)];
-              if (fid < 0.22) c = n > 0.55 ? shadeU(p.grass, 1.06) : n < 0.35 ? shadeU(p.grass, 0.88) : p.grass;
+              if (fid < 0.22 || this.pasture) c = n > 0.55 ? shadeU(p.grass, 1.06) : n < 0.35 ? shadeU(p.grass, 0.88) : p.grass;
               else {
                 c = crop;
                 // row texture: half the fields run toward the horizon, half parallel to the road
@@ -244,10 +244,12 @@ export class World {
     const chunk = layer.kind === 'far' ? 120 : layer.kind === 'farm' ? 70 : 30;
     const season = this.season, snow = this.snowCover > 0.3, biome = this.bid;
     const add = (type, X, o = {}) => { const p = prop(type, k, { season, snow, biome, ...o }); if (p) out.push({ p, X, type, o }); };
+    const cz = this.clearFrac && [cam.x + (this.clearFrac[0] * W - cam.sx) / s, cam.x + (this.clearFrac[1] * W - cam.sx) / s]; // screen span kept clear
     for (let c = Math.floor(xMin / chunk) - 1; c <= Math.floor(xMax / chunk) + 1; c++) {
       const r = mulberry((c * 73856093) ^ (layer.d * 19349663) ^ this.seed);
       const X0 = c * chunk;
       if (X0 < -400 || X0 > this.len + 400) continue;
+      if (cz && layer.kind !== 'far' && layer.kind !== 'roadside' && X0 + chunk > cz[0] && X0 < cz[1]) continue;
       const T = this.townAt(X0 + chunk / 2);
       if (this.riverAt(X0 + chunk / 2) && layer.d < 100) { if (layer.kind === 'mid' || layer.kind === 'near') { if (r() < 0.6) add(pickW(r, B.trees), X0 + r() * chunk, { seed: c }); } continue; }
       if (layer.kind === 'far') {
@@ -272,6 +274,8 @@ export class World {
     }
     // fixed points of interest
     const inView = X => X > xMin - 200 && X < xMax + 200;
+    // props placed by a scene (e.g. the title screen's windmill, barn and fence line)
+    if (this.extraProps) for (const e of this.extraProps) if (e.kind === layer.kind && inView(e.X)) add(e.type, e.X, e.o || {});
     if (layer.kind === 'far') for (const t of this.towns) if (t.size >= 3 && inView(t.x)) add('skyline', t.x, { seed: t.x | 0 });
     if (layer.kind === 'farm') for (const t of this.towns) {
       if (inView(t.x - 30)) add('watertower', t.x - 30, { name: t.name, seed: 1 });
@@ -289,7 +293,7 @@ export class World {
     if (layer.kind === 'roadside') {
       // telephone poles every 45 m, streetlights in towns, route shields & speed signs
       const p0 = Math.floor(xMin / 45), p1 = Math.ceil(xMax / 45);
-      for (let i = p0; i <= p1; i++) { const X = i * 45; if (this.riverAt(X)) continue; if (this.townAt(X)) { if (i % 2 === 0) add('streetlight', X + 8, {}); } add('pole', X, {}); }
+      if (!this.noPoles) for (let i = p0; i <= p1; i++) { const X = i * 45; if (this.riverAt(X)) continue; if (this.townAt(X)) { if (i % 2 === 0) add('streetlight', X + 8, {}); } add('pole', X, {}); }
       const s0 = Math.floor(xMin / 900), s1 = Math.ceil(xMax / 900);
       for (let i = s0; i <= s1; i++) { add('sign', i * 900 + 300, { variant: 1, name: this.R.highway.replace(/[^0-9]/g, '').slice(0, 2) || '1' }); add('sign', i * 900 + 620, { variant: i % 3 === 0 ? 3 : 0, name: '65' }); }
     }

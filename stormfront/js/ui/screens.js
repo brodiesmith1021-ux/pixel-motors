@@ -24,6 +24,8 @@ import { routePoint, routeLenKm } from '../world/route.js';
 import { TYPES, stormTitle } from '../weather/engine.js';
 import { HISTORIC_EVENTS } from '../weather/live.js';
 import { CITIES } from '../data/regions.js';
+import { drawTerrainMap, drawCycloneSwirl, regionPicture } from './worldmap-art.js';
+import { rt } from '../core/runtime.js';
 
 const ico = (n, s = 18) => (ICON[n] || '').replace('<svg', `<svg width="${s}" height="${s}"`);
 const tabs = (names, on, cb) => {
@@ -125,6 +127,34 @@ export function openContracts() {
   return sc;
 }
 
+// A single offer as a pop-up card: picture, brief, reward, reputation, accept or decline.
+export function offerContract(c, { onDone } = {}) {
+  const body = el('div', { class: 'offer' });
+  const pic = regionPicture(REGION[c.region]); pic.className = 'offer-pic';
+  body.append(pic);
+  const info = el('div', { class: 'col', style: { gap: '6px' } });
+  info.innerHTML = `<div class="offer-title">${esc(c.title)}</div><div class="dim" style="font-size:13px">${esc(c.client)} · ${REGION[c.region].name} · ${'★'.repeat(c.diff)}${'☆'.repeat(5 - c.diff)}</div><p style="margin:2px 0">${esc(c.desc || '')}</p>
+    <div class="offer-kv"><span>Reward</span><b class="gold">${fmtMoney(c.reward.money)}</b><span>Reputation</span><b class="blue-t">+${fmtNum(c.reward.rep)}</b><span>Deadline</span><b>${timeLeft(c)}</b></div>`;
+  body.append(info);
+  return modal({
+    title: 'New contract', body, titleCls: 'offer-head',
+    buttons: [
+      { label: 'Decline', cls: 'ghost', onClick: () => { const i = game.contracts.board.indexOf(c); if (i >= 0 && game.contracts.completed > 0) game.contracts.board.splice(i, 1); bus.emit('contracts'); onDone && onDone(false); } },
+      { label: 'Accept', cls: 'primary', onClick: () => { if (acceptContract(c.id)) { toast(`Accepted: ${c.title}`, 'blue'); onDone && onDone(true); } else return false; } },
+    ],
+  });
+}
+// Offer the day's best new contract once (on arriving at the garage).
+export function maybeOfferContract() {
+  const day = game.contracts.lastRefresh;
+  if (game.contracts.offered === day || game.contracts.active.length >= 3) return null;
+  const open = game.contracts.board.filter(c => game.unlocked.includes(c.region));
+  const c = game.contracts.completed === 0 ? open[0] : open.sort((a, b) => b.reward.money - a.reward.money)[0]; // first visit: the starter job
+  if (!c) return null;
+  game.contracts.offered = day;
+  return offerContract(c);
+}
+
 // ------------------------------------------------------------------ world map
 export function openWorldMap({ from = 'drive', onTravel } = {}) {
   const sc = openScreen({ title: 'World Map', icon: 'map' });
@@ -137,18 +167,24 @@ export function openWorldMap({ from = 'drive', onTravel } = {}) {
     const r = wrap.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
     cv.width = Math.max(10, r.width * dpr); cv.height = Math.max(10, r.height * dpr);
     const x = cv.getContext('2d');
-    const v = new View(cv.width, cv.height); v.fit(-108, 24, -79, 47.5, 0.02);
-    drawBaseMap(x, v, { stateW: dpr, countryW: 1.4 * dpr });
-    x.font = `${600} ${11 * dpr}px Barlow Condensed`; x.fillStyle = 'rgba(200,210,230,0.45)';
-    for (const c of CITIES) if (c.rank <= 1) { const [sx, sy] = v.toScreen(c.lat, c.lon); x.fillRect(sx - dpr, sy - dpr, 2 * dpr, 2 * dpr); x.fillText(c.name, sx + 4 * dpr, sy + 3 * dpr); }
+    const v = new View(cv.width, cv.height); v.fit(-122, 22, -70, 51, 0.02);
+    drawTerrainMap(x, v);
+    // tropical systems in the simulation, seen from orbit
+    const E = rt.engine;
+    if (E) for (const s of E.systems) if (s.type === 'hurricane' || s.type === 'tropical') { const [hx, hy] = v.toScreen(s.lat, s.lon); drawCycloneSwirl(x, hx, hy, Math.max(18 * dpr, s.radius / (v.kmPerPx(s.lat) * 1.6)), s.cat || 0, s.id); x.font = `700 ${12 * dpr}px Barlow Condensed`; x.fillStyle = '#fff'; x.textAlign = 'center'; x.fillText(`${(s.type === 'hurricane' ? 'HURRICANE ' : 'T.S. ') + (s.name || '').toUpperCase()}`, hx, hy + Math.max(18 * dpr, s.radius / (v.kmPerPx(s.lat) * 1.6)) + 12 * dpr); x.textAlign = 'left'; }
+    x.font = `${600} ${11 * dpr}px Barlow Condensed`;
+    x.shadowColor = 'rgba(0,0,0,0.8)'; x.shadowBlur = 3 * dpr;
+    for (const [name, la, lo, rank] of CITIES) if (rank <= 1) { const [sx, sy] = v.toScreen(la, lo); x.fillStyle = '#fff'; x.beginPath(); x.arc(sx, sy, 1.8 * dpr, 0, 7); x.fill(); x.fillStyle = 'rgba(235,240,250,0.85)'; x.fillText(name, sx + 4 * dpr, sy + 3 * dpr); }
+    x.shadowBlur = 0;
     for (const R of REGIONS) {
       const un = game.unlocked.includes(R.id), on = R === sel;
       x.lineWidth = (on ? 6 : 4) * dpr; x.lineCap = 'round'; x.lineJoin = 'round';
-      x.strokeStyle = on ? '#5aa0ff' : un ? '#2f7cf6' : 'rgba(140,150,170,0.5)';
-      x.beginPath(); R.route.forEach(([la, lo], i) => { const [sx, sy] = v.toScreen(la, lo); i ? x.lineTo(sx, sy) : x.moveTo(sx, sy); }); x.stroke();
+      x.beginPath(); R.route.forEach(([la, lo], i) => { const [sx, sy] = v.toScreen(la, lo); i ? x.lineTo(sx, sy) : x.moveTo(sx, sy); });
+      x.strokeStyle = 'rgba(0,0,0,0.55)'; x.lineWidth = (on ? 9 : 6) * dpr; x.stroke();
+      x.strokeStyle = on ? '#ffd35a' : un ? '#5aa0ff' : 'rgba(190,196,210,0.7)'; x.lineWidth = (on ? 5 : 3) * dpr; x.stroke();
       const [la, lo] = routePoint(R, 0.5), [sx, sy] = v.toScreen(la, lo);
       x.fillStyle = on ? '#fff' : un ? '#cfe0ff' : '#8a94a8';
-      x.font = `700 ${14 * dpr}px Barlow Condensed`; x.fillText(R.short.toUpperCase() + (un ? '' : ' 🔒'.replace('🔒', '')), sx + 10 * dpr, sy - 8 * dpr);
+      x.font = `700 ${14 * dpr}px Barlow Condensed`; x.shadowColor = 'rgba(0,0,0,0.9)'; x.shadowBlur = 4 * dpr; x.fillText(R.short.toUpperCase(), sx + 10 * dpr, sy - 8 * dpr); x.shadowBlur = 0;
       if (R.id === game.region) { const [px, py] = v.toScreen(...routePoint(R, game.pos.x != null ? clamp(game.pos.x / (routeLenKm(R) * 1000 / 60), 0, 1) : R.hq)); x.fillStyle = '#ff3b24'; x.beginPath(); x.arc(px, py, 6 * dpr, 0, 7); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 2 * dpr; x.stroke(); }
       if (R.id === 'plains') { const [hx, hy] = v.toScreen(...routePoint(R, R.hq)); x.fillStyle = '#f4c34a'; x.fillRect(hx - 5 * dpr, hy - 5 * dpr, 10 * dpr, 10 * dpr); }
     }
@@ -162,6 +198,8 @@ export function openWorldMap({ from = 'drive', onTravel } = {}) {
   };
   const drawSide = () => {
     side.innerHTML = '';
+    const card = el('div', { class: 'region-card' });
+    side.append(card);
     for (const R of REGIONS) {
       const un = game.unlocked.includes(R.id);
       const it = el('div', { class: 'item' + (R === sel ? ' on' : '') + (un ? '' : ' locked') });
@@ -170,22 +208,23 @@ export function openWorldMap({ from = 'drive', onTravel } = {}) {
       side.append(it);
     }
     const R = sel, un = game.unlocked.includes(R.id);
-    const d = el('div', { class: 'section col' });
+    const d = card;
+    const pic = regionPicture(R); pic.className = 'region-pic';
     const km = REGION[game.region] === R ? 0 : Math.round(haversine(...routePoint(REGION[game.region], 0.5), ...routePoint(R, 0.5)));
     const hours = Math.max(1, Math.round(km / 95));
     const cost = R.id === game.region ? 0 : Math.round(R.travelCost * 0.5 + km * 0.9);
-    d.innerHTML = `<h3>${R.name}</h3><p class="dim" style="font-size:13px">${R.desc}</p><div class="kv"><span>Highway</span><span>${R.highway}</span><span>Road length</span><span>${fmtDist(routeLenKm(R))}</span><span>Typical weather</span><span>${Object.keys(R.climate.spring).concat(Object.keys(R.climate.summer)).filter((v, i, a) => a.indexOf(v) === i).slice(0, 5).map(t => TYPES[t] ? TYPES[t].label : t).join(', ')}</span>${R.id !== game.region ? `<span>Travel</span><span>${fmtDist(km)} · ${hours} h · ${fmtMoney(cost)}</span>` : ''}</div>`;
+    d.innerHTML = `<h3>${R.name}</h3><p class="dim" style="font-size:13px;margin:0">${R.desc}</p><div class="kv"><span>Highway</span><span>${R.highway}</span><span>Road length</span><span>${fmtDist(routeLenKm(R))}</span><span>Typical weather</span><span>${Object.keys(R.climate.spring).concat(Object.keys(R.climate.summer)).filter((v, i, a) => a.indexOf(v) === i).slice(0, 5).map(t => TYPES[t] ? TYPES[t].label : t).join(', ')}</span>${R.id !== game.region ? `<span>Travel</span><span>${fmtDist(km)} · ${hours} h · ${fmtMoney(cost)}</span>` : ''}</div>`;
     if (!un) {
       const can = game.rep >= R.unlockRep;
       const b = el('button', { class: 'btn ' + (can ? 'gold' : ''), disabled: !can || game.money < R.travelCost }, can ? `Open regional office · ${fmtMoney(R.travelCost)}` : `Requires ${fmtNum(R.unlockRep)} reputation`);
       b.onclick = () => { addMoney(-R.travelCost, 'office'); game.unlocked.push(R.id); if (game.unlocked.length >= 3) unlockAch('regions3'); if (game.unlocked.length >= 6) unlockAch('regions6'); toast(`${R.name} unlocked!`, 'gold'); audio.ui('level'); draw(); drawSide(); };
       d.append(b);
     } else if (R.id !== game.region) {
-      const b = el('button', { class: 'btn primary' }, `Travel to ${R.short}`);
+      const b = el('button', { class: 'btn primary travel' }, `Travel`);
       b.onclick = () => { if (game.money < cost) return toast('Not enough money for the trip.', 'red'); sc.close(); onTravel && onTravel({ region: R.id, frac: R.hq, minutes: hours * 60, cost }); };
       d.append(b);
-    } else d.append(el('div', { class: 'dim' }, 'You are here.'));
-    side.append(d);
+    } else d.append(el('div', { class: 'chip blue', style: { alignSelf: 'flex-start' } }, 'You are here'));
+    d.prepend(pic);
   };
   sc.body.append(wrap, side);
   requestAnimationFrame(() => { draw(); drawSide(); });
@@ -235,9 +274,9 @@ export function openDealership() {
 }
 
 // ------------------------------------------------------------------ customisation & equipment
-export function openCustomize(onChange) {
+export function openCustomize(onChange, startTab = 'paint') {
   const sc = openScreen({ title: 'Customise', icon: 'wrench' });
-  let tab = 'paint';
+  let tab = startTab;
   let rec = activeVehicle();
   const pv = el('div', { class: 'preview', style: { height: '190px', flex: 'none' } });
   const vsel = el('div', { class: 'tabs', style: { flexWrap: 'wrap' } });

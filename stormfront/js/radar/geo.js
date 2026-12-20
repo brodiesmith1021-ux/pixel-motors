@@ -35,7 +35,8 @@ export class View {
 
 // Draw the geographic base map (ocean, land, lakes, borders) in the radar reference style.
 export function drawBaseMap(ctx, view, o = {}) {
-  const st = Object.assign({ ocean: '#262c34', land: '#131519', lake: '#262c34', state: 'rgba(120,128,142,0.42)', country: 'rgba(150,158,172,0.75)', coast: 'rgba(90,98,112,0.55)' }, o);
+  // near-black land, slate water, faint grey borders (national radar reference style)
+  const st = Object.assign({ ocean: '#2c373d', land: '#0e0e0e', lake: '#2c373d', state: 'rgba(66,68,72,0.95)', country: 'rgba(92,96,102,0.95)', coast: 'rgba(0,0,0,0)' }, o);
   ctx.fillStyle = st.ocean; ctx.fillRect(0, 0, view.w, view.h);
   const path = rings => {
     ctx.beginPath();

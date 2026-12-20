@@ -91,6 +91,11 @@ Key scale rules:
     longer sit under the pedals.
 * Simulated temperatures were spot-checked against typical early-April values for Phoenix,
   Denver, Indianapolis, Oklahoma City, Minneapolis and Miami.
+* v0.9.3 visual pass (1280×720 and 844×390), with no console errors:
+  * Menu, garage levels 1–4 with the side menu, the "New contract" pop-up, the HUD while
+    driving, and the national radar at national zoom and zoomed in on an outbreak.
+  * World map with a simulated hurricane in the Gulf, and region cards.
+  * All earlier flows were re-run (screens, storms, six regions, vehicle art).
 * Not yet checked: real live-data endpoints. They are blocked in the build sandbox and are
   fetched from the player's browser at runtime.
 
@@ -100,10 +105,33 @@ Key scale rules:
   side-view road. Side-view art can be added to `assets/src` and the build table.
 
 * Squall-line shelf cloud art is serviceable but could be richer.
-* Garage level 1 walls are plain. Levels 2–4 add more detail.
+* The world-map terrain is a stylised biome colouring, not satellite imagery.
+* Region-card pictures are rendered once per session; the first open of a region takes a
+  moment on slow devices.
 * The radar loop in live mode depends on IEM availability.
 
 ## Changelog
+
+* v0.9.3 — restyle to match the reference mockup:
+  * Menu: a still sunset scene with a windmill, a red barn, a ranch fence and a tornado.
+    Charcoal menu buttons; PLAY is highlighted in blue.
+  * HUD: money, level, reputation and RP sit in one combined top bar. The clock panel and
+    icon buttons match it.
+  * Garage: redrawn as an industrial R&D hangar.
+    * Every level has steel trusses, pendant lamps, panel walls and a polished floor with
+      reflections from level 2. Bays have yellow lines.
+    * Higher levels add blue lifts, red tool chests, the STORMFRONT RESEARCH &
+      DEVELOPMENT sign, a flag, wall monitors and glass offices.
+    * A right-side menu offers Vehicles, Upgrades, Equipment, Research, Contracts and Exit.
+  * Contracts: a "New contract" pop-up offers the day's job on arrival at the garage, with a
+    picture, reward, reputation, Decline and Accept.
+  * National radar: restyled to the reference map.
+    * Black land, slate water and faint borders. Canada and Mexico are shown.
+    * Country, sea and city labels.
+    * Echoes are cellular and speckled.
+    * The selected storm shows a projected track with 30-minute markers.
+  * World map: satellite-style terrain colouring, tropical systems drawn as cyclone swirls,
+    and a region card with a rendered picture and a TRAVEL button.
 
 * v0.9.2 — vehicle art from the provided sprite sheets:
   * All eight vehicles now use the supplied pixel art. Source sheets are in `assets/src`.

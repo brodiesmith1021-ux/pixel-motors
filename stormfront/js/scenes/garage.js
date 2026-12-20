@@ -13,7 +13,7 @@ import { GARAGE_LEVELS, levelXp } from '../data/progression.js';
 import { lighting } from '../world/sky.js';
 import { routePoint } from '../world/route.js';
 import { openScreen, modal, toast, anyOverlay, closeTop, fadeTo } from '../ui/ui.js';
-import { openDealership, openCustomize, openContracts, openResearchLab, openOffice, openArchive, openForecastDesk, openPause, openWorldMap } from '../ui/screens.js';
+import { maybeOfferContract, openDealership, openCustomize, openContracts, openResearchLab, openOffice, openArchive, openForecastDesk, openPause, openWorldMap } from '../ui/screens.js';
 import { openRadar } from '../radar/radar.js';
 import { refreshBoard } from '../systems/missions.js';
 import { ICON } from '../ui/icons.js';
@@ -22,11 +22,11 @@ import { TYPES } from '../weather/engine.js';
 
 const FLOOR = 196, CEIL = 12, BAY_W = 196, GH = 240, ZOOM = 1.5; // interior is drawn at 1.5x pixel zoom
 // wall / floor palettes per garage level
-const STYLE = [
-  { wall: '#5a5148', wall2: '#4a423a', rib: '#6a6056', floor: '#4a4844', floor2: '#3e3c39', trim: '#2a2622', ceil: '#211d1a', light: 'bulb', glow: '#ffd89a' },
-  { wall: '#7c8a96', wall2: '#6c7a86', rib: '#8a98a4', floor: '#5c5e60', floor2: '#4e5052', trim: '#2a3440', ceil: '#232a32', light: 'tube', glow: '#e8f4ff' },
-  { wall: '#c9d2da', wall2: '#b8c2cc', rib: '#d8e0e6', floor: '#6a7078', floor2: '#5e646c', trim: '#1f4f9a', ceil: '#2a3038', light: 'panel', glow: '#f4faff' },
-  { wall: '#1a2436', wall2: '#151d2c', rib: '#22304a', floor: '#2a3346', floor2: '#232b3c', trim: '#2f7cf6', ceil: '#0e131e', light: 'led', glow: '#bfe0ff' },
+const STYLE = [ // industrial hangar kit, rougher at lower levels
+  { roof: '#262a30', wall: '#8b9299', wall2: '#7b8289', rib: '#9aa1a8', wains: '#5d636a', stripe: 'hazard', floor: '#6e7176', floor2: '#55585d', steel: '#3c434c', steelHi: '#6e7782', amb: '#b9b5ae', pool: 0.2, lamps: 210 },
+  { roof: '#2a2f36', wall: '#a9b0b8', wall2: '#99a0a8', rib: '#b9c0c7', wains: '#636a72', stripe: 'hazard', floor: '#767b81', floor2: '#5b6066', steel: '#3e4650', steelHi: '#737d89', amb: '#d6d9de', pool: 0.24, lamps: 160 },
+  { roof: '#2c3138', wall: '#c2c9d0', wall2: '#b3bac2', rib: '#d2d8de', wains: '#6c737b', stripe: 'blue', floor: '#80868d', floor2: '#5e646b', steel: '#414953', steelHi: '#7b8591', amb: '#e2e5ea', pool: 0.2, lamps: 130 },
+  { roof: '#2c3138', wall: '#c9cfd6', wall2: '#b9c0c7', rib: '#d9dee3', wains: '#6e757d', stripe: 'blue', floor: '#868c93', floor2: '#60666d', steel: '#424a54', steelHi: '#7f8995', amb: '#e6e9ee', pool: 0.2, lamps: 118 },
 ];
 
 function layout(level) {
@@ -49,88 +49,104 @@ function layout(level) {
 }
 
 // ------------------------------------------------------------------ static background art
+const TRUSS_Y = 34; // bottom chord of the roof trusses
 function buildBackground(level) {
   const S = STYLE[level - 1], L = layout(level), W = L.width;
   const [c, x] = canvas(W, GH);
   const r = mulberry(level * 77);
-  // ceiling
-  R(x, 0, 0, W, CEIL, S.ceil);
-  for (let i = 0; i < W; i += 64) { R(x, i, 0, 6, CEIL, mix(S.ceil, '#000000', 0.3)); R(x, i, CEIL - 8, 64, 3, mix(S.ceil, '#ffffff', 0.06)); }
-  // wall
-  R(x, 0, CEIL, W, FLOOR - CEIL, S.wall);
-  if (level === 1) { // corrugated metal with rust streaks
-    for (let i = 0; i < W; i += 4) { V(x, i, CEIL, FLOOR - CEIL, S.rib); V(x, i + 2, CEIL, FLOOR - CEIL, S.wall2); }
-    for (let i = 0; i < 40; i++) { const px = r() * W, h = 20 + r() * 80; x.globalAlpha = 0.35; R(x, px, CEIL + r() * 60, 2, h, '#7a4a2a'); x.globalAlpha = 1; }
-    for (let i = 0; i < W; i += 160) R(x, i, CEIL, 5, FLOOR - CEIL, '#3a332c');
-  } else if (level === 2) { // painted cinder block
-    for (let yy = CEIL; yy < FLOOR; yy += 10) { H(x, 0, yy, W, S.wall2); for (let i = ((yy / 10) % 2) * 12; i < W; i += 24) V(x, i, yy, 10, S.wall2); }
-    R(x, 0, FLOOR - 70, W, 3, '#2f7cf6');
-  } else if (level === 3) { // clean panels with a blue stripe
-    for (let i = 0; i < W; i += 48) V(x, i, CEIL, FLOOR - CEIL, S.wall2);
-    R(x, 0, FLOOR - 92, W, 10, '#1f4f9a'); R(x, 0, FLOOR - 82, W, 2, '#f4c34a');
-  } else { // dark navy panels with LED strips
-    for (let i = 0; i < W; i += 56) { V(x, i, CEIL, FLOOR - CEIL, S.wall2); V(x, i + 1, CEIL, FLOOR - CEIL, S.rib); }
-    R(x, 0, CEIL + 10, W, 2, '#2f7cf6'); R(x, 0, FLOOR - 40, W, 2, '#2f7cf6');
-  }
-  // floor
+  const bays = L.stations.filter(s => s.id === 'bay');
+  const baysX0 = bays[0].x - BAY_W / 2, baysX1 = bays[bays.length - 1].x + BAY_W / 2;
+  // roof underside: corrugated deck above steel trusses
+  R(x, 0, 0, W, TRUSS_Y + 4, S.roof);
+  for (let i = 0; i < W; i += 6) V(x, i, 0, TRUSS_Y, mix(S.roof, '#000000', 0.25));
+  // wall panels
+  const wTop = TRUSS_Y + 2, wBot = FLOOR - 46;
+  R(x, 0, wTop, W, FLOOR - wTop, S.wall);
+  if (level === 1) { for (let i = 0; i < W; i += 4) { V(x, i, wTop, wBot - wTop, S.rib); V(x, i + 2, wTop, wBot - wTop, S.wall2); } for (let i = 0; i < 30; i++) { x.globalAlpha = 0.25; R(x, r() * W, wTop + r() * 50, 2, 20 + r() * 60, '#7a5a3a'); x.globalAlpha = 1; } }
+  else { for (let i = 0; i < W; i += 28) { V(x, i, wTop, wBot - wTop, S.wall2); V(x, i + 1, wTop, wBot - wTop, S.rib); } H(x, 0, Math.round((wTop + wBot) / 2), W, S.wall2); }
+  // wainscot and safety stripe
+  R(x, 0, wBot, W, FLOOR - wBot, S.wains);
+  for (let i = 0; i < W; i += 40) V(x, i, wBot, FLOOR - wBot, mix(S.wains, '#000000', 0.2));
+  if (S.stripe === 'hazard') { for (let i = 0; i < W; i += 8) { R(x, i, wBot - 4, 4, 4, '#e0b828'); R(x, i + 4, wBot - 4, 4, 4, '#2a2a2a'); } }
+  else { R(x, 0, wBot - 4, W, 3, '#2f6fd0'); R(x, 0, wBot - 1, W, 1, '#9ac4ff'); }
+  // floor: polished concrete with control joints
   R(x, 0, FLOOR, W, GH - FLOOR, S.floor);
-  for (let yy = FLOOR; yy < GH; yy += 4) H(x, 0, yy, W, mix(S.floor, S.floor2, (yy - FLOOR) / (GH - FLOOR)));
-  for (let i = 0; i < W / 14; i++) { x.globalAlpha = level === 1 ? 0.35 : 0.12; const sx = r() * W, sy = FLOOR + 8 + r() * 34, sw = 2 + r() * 8; R(x, sx, sy, sw, 1 + r() * 2, '#2a2826'); x.globalAlpha = 1; }
-  R(x, 0, FLOOR - 4, W, 4, S.trim);
+  for (let yy = FLOOR; yy < GH; yy++) H(x, 0, yy, W, mix(S.floor, S.floor2, Math.pow((yy - FLOOR) / (GH - FLOOR), 0.8)));
+  for (let i = 0; i < W; i += 96) line(x, i, FLOOR, i - 30, GH, mix(S.floor2, '#000000', 0.15));
+  for (let i = 0; i < W / (level === 1 ? 10 : 30); i++) { x.globalAlpha = level === 1 ? 0.3 : 0.1; R(x, r() * W, FLOOR + 6 + r() * 36, 2 + r() * 8, 1 + r() * 2, '#2a2826'); x.globalAlpha = 1; }
+  R(x, 0, FLOOR - 3, W, 3, mix(S.wains, '#000000', 0.35));
+  // trusses: chords, zig-zag webs and gusset plates
+  R(x, 0, 6, W, 3, S.steel); H(x, 0, 6, W, S.steelHi);
+  R(x, 0, TRUSS_Y, W, 3, S.steel); H(x, 0, TRUSS_Y, W, S.steelHi);
+  for (let i = 0; i < W; i += 28) { line(x, i, TRUSS_Y, i + 14, 9, S.steel); line(x, i + 14, 9, i + 28, TRUSS_Y, S.steel); R(x, i + 13, 7, 3, 3, S.steelHi); }
+  // columns at the bay boundaries, X-bracing on the plainer levels
+  const cols = []; for (let cx = baysX0; cx <= baysX1 + 1; cx += BAY_W) cols.push(cx);
+  for (let cx = baysX1 + 160; cx < W - 20; cx += 190) cols.push(cx);
+  if (level <= 2) for (let k = 0; k < cols.length - 1; k++) { const a = cols[k] + 6, b2 = cols[k + 1] - 6; if (b2 - a > 250) continue; line(x, a, wTop + 4, b2, wBot - 8, mix(S.wall2, '#000000', 0.3)); line(x, b2, wTop + 4, a, wBot - 8, mix(S.wall2, '#000000', 0.3)); }
+  for (const cx of cols) { R(x, cx - 5, TRUSS_Y, 10, FLOOR - TRUSS_Y, S.steel); R(x, cx - 2, TRUSS_Y, 4, FLOOR - TRUSS_Y, mix(S.steel, '#000000', 0.25)); V(x, cx - 5, TRUSS_Y, FLOOR - TRUSS_Y, S.steelHi); R(x, cx - 7, FLOOR - 4, 14, 4, mix(S.steel, '#000000', 0.3)); }
   // roll-up door
   const ex = L.stations[0];
   const dx0 = ex.x - 70, dx1 = ex.x + 70;
-  R(x, dx0 - 6, CEIL + 20, dx1 - dx0 + 12, FLOOR - CEIL - 20, '#2a2a2e');
-  for (let yy = CEIL + 26; yy < FLOOR - 4; yy += 8) { R(x, dx0, yy, dx1 - dx0, 7, level >= 3 ? '#9aa4ae' : '#8a8478'); H(x, dx0, yy + 6, dx1 - dx0, level >= 3 ? '#6a7480' : '#5a5448'); }
+  R(x, dx0 - 6, TRUSS_Y + 10, dx1 - dx0 + 12, FLOOR - TRUSS_Y - 10, '#2a2d32');
+  for (let yy = TRUSS_Y + 16; yy < FLOOR - 4; yy += 8) { R(x, dx0, yy, dx1 - dx0, 7, level >= 3 ? '#a2abb4' : '#8f969d'); H(x, dx0, yy + 6, dx1 - dx0, level >= 3 ? '#76808a' : '#646b72'); }
   R(x, dx0 + 10, CEIL + 70, dx1 - dx0 - 20, 22, '#0a0e16'); // door windows (outside drawn live)
-  text35(x, 'EXIT', ex.x - 7, CEIL + 10, '#e85a4a');
-  // bays
-  for (const s of L.stations.filter(s => s.id === 'bay')) {
+  for (let i = 0; i < 8; i++) R(x, dx0 - 6 + i * 20, FLOOR - 3, 10, 3, i % 2 ? '#2a2a2a' : '#e0b828');
+  R(x, ex.x - 14, TRUSS_Y + 2, 28, 7, '#1a6a3a'); text35(x, 'EXIT', ex.x - 7, TRUSS_Y + 3, '#eaffea');
+  // flag on the wall by the door
+  if (level >= 2) flag(x, ex.x + 82, TRUSS_Y + 18, level >= 3 ? 2 : 1);
+  // company sign over the bays
+  const signX = level >= 3 ? (baysX0 + baysX1) / 2 : baysX0 + 150;
+  companySign(x, signX, TRUSS_Y + (level >= 3 ? 10 : 14), level);
+  // bays: lines, lifts, tool chests, wall monitors / pegboards
+  for (const s of bays) {
     const bx = s.x - BAY_W / 2;
-    R(x, bx + 6, FLOOR + 4, 2, 36, '#c8a422'); R(x, bx + BAY_W - 8, FLOOR + 4, 2, 36, '#c8a422');
-    text35(x, String(s.bay + 1), s.x - 2, FLOOR + 33, '#c8a422');
-    if (level >= 2 && s.bay === 0) { R(x, bx + 20, FLOOR - 96, 6, 96, '#c8281e'); R(x, bx + BAY_W - 26, FLOOR - 96, 6, 96, '#c8281e'); R(x, bx + 14, FLOOR - 100, BAY_W - 28, 5, '#8a1a12'); }
-    // tool wall behind each bay
-    if (level >= 2) { R(x, bx + 40, CEIL + 30, BAY_W - 80, 60, level >= 4 ? '#1e2a40' : '#a88a5a'); for (let k = 0; k < 18; k++) { const tx = bx + 46 + (k % 9) * 12, ty = CEIL + 36 + Math.floor(k / 9) * 26; R(x, tx, ty, 2, 14 + (k * 7) % 8, ['#c8281e', '#2a5ac8', '#9aa0a8', '#3a3a3a'][k % 4]); R(x, tx - 2, ty, 6, 3, '#6a6e74'); } }
-    else { R(x, bx + 50, CEIL + 50, 90, 34, '#6a5238'); for (let k = 0; k < 6; k++) R(x, bx + 56 + k * 14, CEIL + 54, 3, 18 + (k % 3) * 5, '#4a4a4e'); }
+    R(x, bx + 8, FLOOR + 4, 2, 36, '#d8b02a'); R(x, bx + BAY_W - 10, FLOOR + 4, 2, 36, '#d8b02a');
+    text35(x, String(s.bay + 1), s.x - 2, FLOOR + 33, '#d8b02a');
+    if (level >= 2 && s.bay === 0) lift(x, bx, level);
+    toolChest(x, bx + BAY_W - 36, FLOOR, level, s.bay);
+    if (level >= 3) { wallMonitor(x, s.x - 26, wBot - 40, 52, 30); }
+    else { R(x, bx + 46, wTop + 30, BAY_W - 92, 46, level === 1 ? '#7a6244' : '#a88a5a'); for (let k = 0; k < 16; k++) { const tx = bx + 52 + (k % 8) * 12, ty = wTop + 34 + Math.floor(k / 8) * 20; R(x, tx, ty, 2, 12 + (k * 7) % 6, ['#c8281e', '#2a5ac8', '#9aa0a8', '#3a3a3a'][k % 4]); R(x, tx - 2, ty, 6, 2, '#6a6e74'); } }
+  }
+  // glazed offices and labs on the right (research centre and up), mezzanine on the HQ
+  if (level >= 3) {
+    const off = L.stations.find(s => s.id === 'lab'), arc = L.stations.find(s => s.id === 'archive');
+    const gx0 = off.x - off.w / 2 - 6, gx1 = arc.x - arc.w / 2 - 8;
+    glassRoom(x, gx0, FLOOR - 112, gx1 - gx0, 112, r, level, true);
+    if (level >= 4) { R(x, gx0 - 4, FLOOR - 118, gx1 - gx0 + 8, 6, S.steel); H(x, gx0 - 4, FLOOR - 118, gx1 - gx0 + 8, S.steelHi); glassRoom(x, gx0, TRUSS_Y + 6, gx1 - gx0, FLOOR - 118 - TRUSS_Y - 6, r, level, false); for (let i = gx0; i < gx1; i += 6) V(x, i, FLOOR - 128, 10, S.steel); H(x, gx0 - 4, FLOOR - 128, gx1 - gx0 + 8, S.steelHi); }
   }
   // station furniture
   for (const s of L.stations) {
     const sx = s.x, w = s.w;
     switch (s.id) {
       case 'dealer': {
-        if (level >= 3) { R(x, sx - 18, FLOOR - 74, 36, 74, '#2a3240'); R(x, sx - 14, FLOOR - 70, 28, 22, '#0a1430'); R(x, sx - 8, FLOOR - 40, 16, 4, '#5a6270'); }
+        if (level >= 3) { R(x, sx - 18, FLOOR - 74, 36, 74, '#2a3240'); R(x, sx - 14, FLOOR - 70, 28, 22, '#0a1430'); R(x, sx - 8, FLOOR - 40, 16, 4, '#5a6270'); for (let k = 0; k < 4; k++) R(x, sx - 12, FLOOR - 66 + k * 5, 18 - k * 3, 2, '#3a8aff'); }
         else { R(x, sx - 30, FLOOR - 34, 60, 34, '#6a5040'); R(x, sx - 30, FLOOR - 36, 60, 3, '#8a6a50'); R(x, sx - 16, FLOOR - 44, 26, 8, '#c8b890'); R(x, sx - 14, FLOOR - 43, 22, 1, '#2a4aa0'); R(x, sx + 14, FLOOR - 44, 8, 8, '#1a1a1a'); }
-        poster(x, sx - 22, CEIL + 34, 44, 30, level);
+        poster(x, sx - 22, wTop + 14, 44, 30, level);
         break;
       }
       case 'board': {
-        R(x, sx - 34, CEIL + 50, 68, 54, '#5a3a22'); R(x, sx - 31, CEIL + 53, 62, 48, '#b08a5a');
-        for (let k = 0; k < 7; k++) { const px = sx - 28 + (k % 4) * 15, py = CEIL + 56 + Math.floor(k / 4) * 22; R(x, px, py, 12, 16, k % 3 ? '#f2f0e6' : '#ffe9a0'); P(x, px + 5, py + 1, '#c8281e'); H(x, px + 2, py + 6, 8, '#8a8a8a'); H(x, px + 2, py + 9, 6, '#8a8a8a'); }
-        text35(x, 'CONTRACTS', sx - 17, CEIL + 42, level >= 4 ? '#bfe0ff' : '#2a2622');
+        R(x, sx - 34, wTop + 22, 68, 54, '#3a3e46'); R(x, sx - 31, wTop + 25, 62, 48, level >= 3 ? '#e8ecf0' : '#b08a5a');
+        for (let k = 0; k < 7; k++) { const px = sx - 28 + (k % 4) * 15, py = wTop + 28 + Math.floor(k / 4) * 22; R(x, px, py, 12, 16, k % 3 ? '#f2f0e6' : '#ffe9a0'); P(x, px + 5, py + 1, '#c8281e'); H(x, px + 2, py + 6, 8, '#8a8a8a'); H(x, px + 2, py + 9, 6, '#8a8a8a'); }
+        text35(x, 'CONTRACTS', sx - 17, wTop + 14, '#1d2533');
         break;
       }
       case 'computer': {
         R(x, sx - w / 2, FLOOR - 40, w, 6, level >= 3 ? '#3a4250' : '#6a5040'); R(x, sx - w / 2 + 4, FLOOR - 34, 4, 34, '#2a2a2a'); R(x, sx + w / 2 - 8, FLOOR - 34, 4, 34, '#2a2a2a');
-        if (level >= 3) { for (let k = 0; k < 3; k++) R(x, sx - 66 + k * 46, CEIL + 34, 40, 30, '#0a0e18'); R(x, sx - 70, CEIL + 30, 140, 3, '#3a4250'); }
+        if (level >= 3) { for (let k = 0; k < 3; k++) R(x, sx - 68 + k * 46, CEIL + 32, 44, 34, '#20262e'); R(x, sx - 70, CEIL + 28, 140, 3, '#3a4250'); }
         R(x, sx - 8, FLOOR - 60, 4, 20, '#2a2a2a'); // chair back
         break;
       }
       case 'lab': {
-        R(x, sx - w / 2, FLOOR - 36, w, 5, level >= 3 ? '#e8ecf0' : '#7a6248'); R(x, sx - w / 2 + 3, FLOOR - 31, w - 6, 31, level >= 3 ? '#b8c2cc' : '#5a4836');
-        for (let k = 0; k < (level >= 3 ? 5 : 3); k++) { const bx2 = sx - w / 2 + 10 + k * 22; R(x, bx2, FLOOR - 50, 8, 14, ['#3aa06a', '#2a7ad8', '#c84a3a', '#e8c22a', '#9a6ad8'][k]); R(x, bx2 + 2, FLOOR - 54, 4, 4, '#c8d0d8'); }
-        if (level >= 3) { R(x, sx - 20, CEIL + 34, 40, 44, '#e8ecf0'); R(x, sx - 16, CEIL + 38, 32, 18, '#2a4a6a'); disc(x, sx, CEIL + 66, 6, '#9aa4ae'); }
-        else { R(x, sx - 16, CEIL + 50, 32, 40, '#8a9098'); line(x, sx - 14, CEIL + 60, sx + 14, CEIL + 80, '#4a4e54'); }
+        R(x, sx - w / 2 + 6, FLOOR - 36, w - 12, 5, level >= 3 ? '#e8ecf0' : '#7a6248'); R(x, sx - w / 2 + 9, FLOOR - 31, w - 18, 31, level >= 3 ? '#b8c2cc' : '#5a4836');
+        for (let k = 0; k < (level >= 3 ? 5 : 3); k++) { const bx2 = sx - w / 2 + 14 + k * 22; R(x, bx2, FLOOR - 50, 8, 14, ['#3aa06a', '#2a7ad8', '#c84a3a', '#e8c22a', '#9a6ad8'][k]); R(x, bx2 + 2, FLOOR - 54, 4, 4, '#c8d0d8'); }
+        if (level < 3) { R(x, sx - 16, wTop + 30, 32, 40, '#8a9098'); line(x, sx - 14, wTop + 40, sx + 14, wTop + 60, '#4a4e54'); }
         break;
       }
       case 'office': {
-        if (level >= 2) { R(x, sx - w / 2, CEIL + 24, w, FLOOR - CEIL - 24, level >= 4 ? 'rgba(120,170,230,0.18)' : 'rgba(170,200,230,0.22)'); R(x, sx - w / 2, CEIL + 24, 3, FLOOR - CEIL - 24, '#8a96a4'); R(x, sx + w / 2 - 3, CEIL + 24, 3, FLOOR - CEIL - 24, '#8a96a4'); R(x, sx - w / 2, CEIL + 24, w, 3, '#8a96a4'); }
         R(x, sx - 34, FLOOR - 34, 68, 5, '#6a4a32'); R(x, sx - 32, FLOOR - 29, 4, 29, '#4a3424'); R(x, sx + 28, FLOOR - 29, 4, 29, '#4a3424');
         R(x, sx - 10, FLOOR - 46, 16, 12, '#2a2e36'); R(x, sx - 8, FLOOR - 44, 12, 8, '#3a6aa8');
         R(x, sx + 14, FLOOR - 40, 6, 6, '#e8e2d0');
-        // framed certificates / trophies
-        for (let k = 0; k < Math.min(4, 1 + level); k++) { R(x, sx - 30 + k * 16, CEIL + 50, 12, 15, '#c9a227'); R(x, sx - 29 + k * 16, CEIL + 51, 10, 13, '#f2ecd8'); }
-        if (level >= 4) { R(x, sx - 40, CEIL + 76, 80, 3, '#2f7cf6'); }
+        if (level < 3) for (let k = 0; k < Math.min(4, 1 + level); k++) { R(x, sx - 30 + k * 16, wTop + 30, 12, 15, '#c9a227'); R(x, sx - 29 + k * 16, wTop + 31, 10, 13, '#f2ecd8'); }
         break;
       }
       case 'archive': {
@@ -141,15 +157,73 @@ function buildBackground(level) {
       case 'bed': {
         if (level >= 4) { R(x, sx - 40, FLOOR - 26, 80, 26, '#2a4a8a'); R(x, sx - 40, FLOOR - 40, 80, 14, '#3a5a9a'); R(x, sx - 44, FLOOR - 40, 6, 40, '#1d2b52'); R(x, sx + 38, FLOOR - 40, 6, 40, '#1d2b52'); }
         else { R(x, sx - 36, FLOOR - 18, 72, 6, '#5a6a4a'); R(x, sx - 34, FLOOR - 12, 2, 12, '#3a3a3a'); R(x, sx + 32, FLOOR - 12, 2, 12, '#3a3a3a'); R(x, sx - 34, FLOOR - 24, 16, 6, '#e8e2d0'); R(x, sx - 16, FLOOR - 21, 48, 4, '#6a4a3a'); }
-        R(x, sx + 20, CEIL + 50, 26, 26, '#e8e2d0'); disc(x, sx + 33, CEIL + 63, 10, '#f4f2ea'); line(x, sx + 33, CEIL + 63, sx + 33, CEIL + 56, '#1a1a1a'); line(x, sx + 33, CEIL + 63, sx + 38, CEIL + 63, '#1a1a1a');
+        R(x, sx + 20, wTop + 30, 26, 26, '#e8e2d0'); disc(x, sx + 33, wTop + 43, 10, '#f4f2ea'); line(x, sx + 33, wTop + 43, sx + 33, wTop + 36, '#1a1a1a'); line(x, sx + 33, wTop + 43, sx + 38, wTop + 43, '#1a1a1a');
         break;
       }
     }
   }
-  if (level >= 4) { const lx = L.stations.find(s => s.id === 'computer').x; text35(x, 'STORMFRONT', lx - text35w('STORMFRONT', 2) / 2, CEIL + 8, '#bfe0ff', 2); }
-  else if (level === 3) { const lx = L.stations.find(s => s.id === 'board').x; text35(x, 'STORMFRONT RESEARCH', lx - 30, CEIL + 8, '#1f4f9a'); }
-  else text35(x, level === 2 ? 'STORMFRONT FIELD STATION' : 'STORMFRONT', 260, CEIL + 10, level === 2 ? '#1d2b52' : '#c8b890');
   return { c, L, W };
+}
+function flag(x, X, Y, k) { // US flag on the wall
+  const w = 30 * k, h = 16 * k;
+  R(x, X - 1, Y - 1, w + 2, h + 2, '#6a6e74');
+  for (let i = 0; i < 13; i++) R(x, X, Y + Math.floor(i * h / 13), w, Math.ceil(h / 13), i % 2 ? '#f4f4f2' : '#c4202a');
+  R(x, X, Y, Math.round(w * 0.42), Math.round(h * 7 / 13), '#2a3a7a');
+  for (let j = 0; j < 4 * k; j++) for (let i = 0; i < 5 * k; i++) if ((i + j) % 2 === 0) P(x, X + 1 + i * 2.4, Y + 1 + j * 2, '#e8ecf4');
+}
+function companySign(x, cx, Y, level) {
+  const big = level >= 3;
+  const fs = big ? 30 : level === 2 ? 18 : 13;
+  x.save();
+  x.font = `italic 800 ${fs}px "Barlow Condensed", sans-serif`;
+  const tw = x.measureText('STORMFRONT').width;
+  const logoW = fs * 1.1, total = logoW + 6 + tw;
+  const X0 = Math.round(cx - total / 2);
+  // (no backing panel: the light wall reads as the sign board, and columns stay solid)
+  // tornado swirl logo
+  const lx = X0 + logoW / 2, ly = Y + fs * 0.52;
+  x.strokeStyle = '#1d2533'; x.lineCap = 'round';
+  for (let i = 0; i < 5; i++) { const rw = logoW * 0.5 * (1 - i * 0.17), yy = ly - fs * 0.38 + i * fs * 0.17; x.lineWidth = Math.max(1.5, fs * 0.09); x.beginPath(); x.ellipse(lx + i * fs * 0.04, yy, rw, fs * 0.07, -0.08, Math.PI * 0.05, Math.PI * 1.7); x.stroke(); }
+  x.fillStyle = '#1d2533'; x.textBaseline = 'top';
+  x.fillText('STORMFRONT', X0 + logoW + 6, Y);
+  if (big) { x.font = `700 ${Math.round(fs * 0.4)}px "Barlow Condensed", sans-serif`; x.fillStyle = '#3a4250'; const sub = 'RESEARCH  &  DEVELOPMENT'; const sw = x.measureText(sub).width; x.fillText(sub, X0 + logoW + 6 + (tw - sw) / 2, Y + fs + 2); }
+  x.restore();
+}
+function lift(x, bx, level) { // blue two-post vehicle lift
+  const c1 = '#2f6fd0', c2 = '#1d4a96';
+  for (const px of [bx + 18, bx + BAY_W - 26]) { R(x, px, FLOOR - 104, 8, 104, c1); R(x, px + 5, FLOOR - 104, 3, 104, c2); R(x, px - 2, FLOOR - 6, 12, 6, '#2a2e34'); R(x, px + 1, FLOOR - 98, 6, 10, '#e8c22a'); }
+  R(x, bx + 14, FLOOR - 110, BAY_W - 28, 6, c2); H(x, bx + 14, FLOOR - 110, BAY_W - 28, '#5a8ce0');
+  void level;
+}
+function toolChest(x, X, floor, level, seed) { // red rolling tool chest
+  const h = 30 + (seed % 2) * 6, w = 24;
+  R(x, X, floor - h - 2, w, h, '#b8221a'); R(x, X, floor - h - 2, w, 2, '#e04a3a'); R(x, X + w - 3, floor - h - 2, 3, h, '#8a1610');
+  for (let yy = floor - h + 4; yy < floor - 4; yy += 5) { H(x, X + 1, yy, w - 4, '#7a120c'); R(x, X + 8, yy - 3, 8, 1, '#d8dde2'); }
+  R(x, X + 1, floor - 2, 3, 2, '#1a1a1a'); R(x, X + w - 4, floor - 2, 3, 2, '#1a1a1a');
+  if (level >= 2) { R(x, X - 30, floor - 30, 28, 3, '#5a5e64'); R(x, X - 29, floor - 27, 2, 27, '#3a3e44'); R(x, X - 5, floor - 27, 2, 27, '#3a3e44'); R(x, X - 26, floor - 38, 10, 8, '#2a2e34'); R(x, X - 25, floor - 37, 8, 5, '#4a90e0'); }
+}
+function wallMonitor(x, X, Y, w, h) {
+  R(x, X - 2, Y - 2, w + 4, h + 4, '#1e2228'); R(x, X, Y, w, h, '#0c1a2c');
+  for (let i = 0; i < 6; i++) R(x, X + 3 + i * 8, Y + h - 4 - ((i * 7) % 5) * 3, 5, 2 + ((i * 7) % 5) * 3, i % 2 ? '#3a8aff' : '#3ac88a');
+  R(x, X + 3, Y + 3, w * 0.5, 2, '#9ac4ff');
+}
+function glassRoom(x, X, Y, w, h, r, level, ground) { // lit glazed room with desks, screens and crew
+  R(x, X, Y, w, h, '#e9d9b8');
+  R(x, X, Y, w, Math.round(h * 0.45), '#f2e6cc');
+  for (let i = X + 8; i < X + w - 20; i += 34) { R(x, i, Y + 6, 20, 14, '#1e2a3a'); R(x, i + 2, Y + 8, 16, 10, ['#3a8aff', '#3ac88a', '#e8a23a'][(i / 34 | 0) % 3]); }
+  const fy = Y + h - 2;
+  for (let i = X + 10; i < X + w - 30; i += 46) {
+    R(x, i, fy - 14, 34, 3, '#7a6a5a'); R(x, i + 2, fy - 11, 2, 11, '#4a3e34'); R(x, i + 30, fy - 11, 2, 11, '#4a3e34');
+    R(x, i + 10, fy - 24, 14, 10, '#1e2228'); R(x, i + 11, fy - 23, 12, 7, '#5aa0ff');
+    if (r() < 0.75) { R(x, i + 26, fy - 22, 6, 8, ['#1f5ad0', '#e8e2d0', '#3a4a5a'][Math.floor(r() * 3)]); R(x, i + 27, fy - 27, 4, 5, '#d8a07a'); R(x, i + 26, fy - 28, 6, 2, '#3a2a1e'); }
+  }
+  // glass: tint, reflections, mullions and frame
+  x.globalAlpha = 0.28; R(x, X, Y, w, h, '#9cc4e8'); x.globalAlpha = 0.35;
+  for (let i = X; i < X + w; i += 26) line(x, i, Y + h, i + 18, Y, '#ffffff');
+  x.globalAlpha = 1;
+  for (let i = X; i <= X + w; i += Math.max(30, Math.floor(w / Math.round(w / 40)))) R(x, i - 1, Y, 3, h, '#5a626c');
+  R(x, X - 2, Y - 2, w + 4, 3, '#5a626c'); if (ground) R(x, X - 2, Y + h - 2, w + 4, 2, '#3a4048');
+  void level;
 }
 function poster(x, X, Y, w, h, level) {
   R(x, X, Y, w, h, '#e8e2d0'); R(x, X + 2, Y + 2, w - 4, h - 10, level >= 3 ? '#1d2b52' : '#4a6a8a');
@@ -187,6 +261,7 @@ export const garageScene = {
     refreshBoard();
     this.level = game.garage;
     this.bg = buildBackground(this.level);
+    if (document.fonts) document.fonts.load('italic 800 30px "Barlow Condensed"').then(() => { if (rt.scene === garageScene) this.bg = buildBackground(this.level); }).catch(() => {});
     const ex = this.bg.L.stations[0];
     this.px = ex.x + 90; this.dir = 1; this.walk = 0; this.camX = 0; this.t = 0;
     this.buildDOM();
@@ -195,9 +270,10 @@ export const garageScene = {
     audio.clank();
     saveGame();
     this.offs = [bus.on('money', () => this.refreshDOM()), bus.on('levelup', () => this.refreshDOM())];
+    this.offerT = setTimeout(() => { if (rt.scene === garageScene && !anyOverlay()) maybeOfferContract(); }, 900);
     if (!game.tutorial.seen.garage) { game.tutorial.seen.garage = true; setTimeout(() => toast(input.touchMode ? 'Welcome to your garage. Walk with the arrow buttons and tap USE at a station. The contract board has your first job.' : 'Welcome to your garage. Walk with ← → (A/D) and press E to use stations. The contract board has your first job.', 'blue'), 500); }
   },
-  exit() { this.dom.remove(); touchControls(null); this.offs.forEach(f => f()); },
+  exit() { clearTimeout(this.offerT); this.dom.remove(); touchControls(null); this.offs.forEach(f => f()); },
   buildDOM() {
     const d = this.dom = el('div', { class: 'pass', style: { position: 'absolute', inset: 0 } });
     this.top = el('div', { class: 'hud-top' });
@@ -208,7 +284,16 @@ export const garageScene = {
     this.clock.append(this.clockTxt, menuBtn);
     this.prompt = el('div', { class: 'prompt hidden', style: { bottom: 'calc(30% + var(--safe-b))' } });
     this.title = el('div', { class: 'banner info', style: { position: 'absolute', left: '50%', top: 'calc(70px + var(--safe-t))', transform: 'translateX(-50%)', pointerEvents: 'none' } });
-    d.append(this.top, this.clock, this.title, this.prompt);
+    // quick menu down the right side (like a hub menu): same actions as the walk-up stations
+    const side = el('div', { class: 'garage-side' });
+    const item = (icon, label, fn) => { const b = el('button', { class: 'gs-btn', html: `${ICON[icon]}<span>${label}</span>` }); b.onclick = () => { if (anyOverlay()) return; audio.ui('open'); fn(); }; side.append(b); return b; };
+    item('car', 'Vehicles', () => openDealership());
+    item('wrench', 'Upgrades', () => openCustomize(null, 'perf'));
+    item('box', 'Equipment', () => openCustomize(null, 'equip'));
+    item('flask', 'Research', () => openResearchLab());
+    item('contract', 'Contracts', () => openContracts());
+    item('exit', 'Exit', () => this.use({ id: 'exit' })).classList.add('exit');
+    d.append(this.top, this.clock, this.title, this.prompt, side);
     document.getElementById('ui').append(d);
     this.refreshDOM();
   },
@@ -331,27 +416,29 @@ export const garageScene = {
       if (v.id === game.active) { ctx.fillStyle = 'rgba(47,124,246,0.45)'; ctx.fillRect(Math.round(s.x - cam - BAY_W / 2 + 12), FLOOR + 38, BAY_W - 24, 1); }
     }
     drawPerson(ctx, this.px - cam, FLOOR + 24, this.dir, this.walk, this.t);
-    // interior lighting: ambient darkening + light pools
+    // interior lighting: ambient tint, then pendant lamps hanging from the trusses with warm pools
     ctx.save();
     ctx.globalCompositeOperation = 'multiply';
-    ctx.fillStyle = ['#a8a098', '#c8ccd2', '#e0e4ea', '#b8c4d8'][this.level - 1];
-    ctx.fillRect(0, 0, W, GH);
-    for (let lx = 80; lx < this.bg.W; lx += this.level === 1 ? 210 : 150) {
-      const sx = lx - cam; if (sx < -140 || sx > W + 140) continue;
+    ctx.fillStyle = S.amb; ctx.fillRect(0, 0, W, GH);
+    for (let lx = 70; lx < this.bg.W; lx += S.lamps) {
+      const sx = lx - cam; if (sx < -160 || sx > W + 160) continue;
       const flick = this.level === 1 && hash1(Math.floor(this.t * 8), lx) > 0.97 ? 0.4 : 1;
+      const ly = TRUSS_Y + 14;
       ctx.globalCompositeOperation = 'lighter';
-      const gr = ctx.createRadialGradient(sx, CEIL + 2, 2, sx, CEIL + 90, 140);
-      gr.addColorStop(0, `rgba(255,240,210,${0.18 * flick})`); gr.addColorStop(1, 'rgba(255,240,210,0)');
-      ctx.fillStyle = gr; ctx.fillRect(sx - 150, CEIL, 300, GH - CEIL);
+      const gr = ctx.createRadialGradient(sx, ly, 2, sx, FLOOR, 150);
+      gr.addColorStop(0, `rgba(255,244,220,${S.pool * flick})`); gr.addColorStop(1, 'rgba(255,244,220,0)');
+      ctx.fillStyle = gr; ctx.fillRect(sx - 160, ly, 320, GH - ly);
+      const fl = ctx.createRadialGradient(sx, FLOOR + 22, 2, sx, FLOOR + 22, 70); // bright spot on the floor
+      fl.addColorStop(0, `rgba(255,248,230,${S.pool * 0.6 * flick})`); fl.addColorStop(1, 'rgba(255,248,230,0)');
+      ctx.fillStyle = fl; ctx.fillRect(sx - 80, FLOOR, 160, GH - FLOOR);
       ctx.globalCompositeOperation = 'source-over';
-      if (S.light === 'bulb') { R(ctx, sx, 0, 1, CEIL - 3, '#1a1a1a'); disc(ctx, sx, CEIL - 1, 2, flick < 1 ? '#8a7a5a' : '#fff4d0'); }
-      else if (S.light === 'tube') R(ctx, sx - 24, CEIL - 4, 48, 2, '#f4faff');
-      else if (S.light === 'panel') R(ctx, sx - 30, CEIL - 4, 60, 3, '#ffffff');
-      else R(ctx, sx - 34, CEIL - 3, 68, 2, '#bfe0ff');
+      V(ctx, sx, TRUSS_Y + 3, ly - TRUSS_Y - 5, '#1a1c20');
+      poly(ctx, [[sx - 3, ly - 3], [sx + 3, ly - 3], [sx + 8, ly + 2], [sx - 8, ly + 2]], '#2a2e34');
+      R(ctx, sx - 6, ly + 2, 12, 1, flick < 1 ? '#8a7a5a' : '#fff8e0');
     }
     ctx.restore();
-    // glossy floor reflection at research-centre level and above
-    if (this.level >= 3) { ctx.save(); ctx.globalAlpha = 0.14; ctx.translate(0, FLOOR * 2); ctx.scale(1, -1); ctx.drawImage(this.buf, 0, FLOOR - (GH - FLOOR), W, GH - FLOOR, 0, FLOOR - (GH - FLOOR), W, GH - FLOOR); ctx.restore(); }
+    // polished floor reflection from the field station up
+    if (this.level >= 2) { ctx.save(); ctx.globalAlpha = this.level >= 3 ? 0.18 : 0.1; ctx.translate(0, FLOOR * 2); ctx.scale(1, -1); ctx.drawImage(this.buf, 0, FLOOR - (GH - FLOOR), W, GH - FLOOR, 0, FLOOR - (GH - FLOOR), W, GH - FLOOR); ctx.restore(); }
     if (this.near) { const s = this.near; const sx = s.x - cam; ctx.fillStyle = 'rgba(90,160,255,0.7)'; ctx.fillRect(Math.round(sx - s.w / 2), FLOOR + 40, Math.round(s.w), 1); }
     out.imageSmoothingEnabled = false;
     out.drawImage(this.buf, 0, 0, W, GH, 0, 0, W * ZOOM, GH * ZOOM);

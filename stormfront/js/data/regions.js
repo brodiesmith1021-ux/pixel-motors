@@ -119,7 +119,12 @@ export const CITIES = [
   ['Charlotte', 35.23, -80.84, 2], ['Raleigh', 35.78, -78.64, 3], ['Washington', 38.91, -77.04, 1], ['Philadelphia', 39.95, -75.17, 2],
   ['New York', 40.71, -74.01, 1], ['Boston', 42.36, -71.06, 1], ['Pittsburgh', 40.44, -79.99, 3], ['Cleveland', 41.5, -81.69, 2],
   ['Toronto', 43.65, -79.38, 2], ['Montreal', 45.5, -73.57, 3], ['Winnipeg', 49.9, -97.14, 3], ['Vancouver', 49.28, -123.12, 3],
-  ['Monterrey', 25.69, -100.32, 2], ['Chihuahua', 28.63, -106.07, 3],
+  ['Monterrey', 25.69, -100.32, 2], ['Chihuahua', 28.63, -106.07, 3], ['Mexico City', 19.43, -99.13, 2],
+];
+// Country and sea labels for the national radar.
+export const MAP_LABELS = [
+  ['UNITED STATES', 39.4, -98.6, 0], ['CANADA', 54.5, -104, 0], ['MEXICO', 24.2, -102.6, 0], ['CUBA', 21.9, -79.4, 1], ['THE BAHAMAS', 24.6, -76.6, 2],
+  ['Gulf of Mexico', 25.6, -90.4, 1, 'sea'], ['Atlantic Ocean', 32, -69, 1, 'sea'], ['Pacific Ocean', 32, -126, 1, 'sea'],
 ];
 
 // NWS observation stations for live conditions (ICAO identifiers of major airports).

@@ -1,11 +1,11 @@
 // Main menu: a live storm-chasing scene rendered with the same world and sky renderer as the
 // game, behind the STORMFRONT title and menu.
 import { rt, go, ensureEngine } from '../core/runtime.js';
-import { game, setGame, newGame, loadGame, hasSave, newVehicleRecord, saveGame } from '../core/state.js';
+import { game, setGame, newGame, loadGame, hasSave, saveGame } from '../core/state.js';
 import { input, touchControls } from '../core/input.js';
 import { REGION } from '../data/regions.js';
 import { WorldView } from '../world/view.js';
-import { HZ } from '../world/world.js';
+import { HZ, depthS } from '../world/world.js';
 import { el, fmtMoney } from '../core/util.js';
 import { ICON, TWISTER_LOGO } from '../ui/icons.js';
 import { modal, anyOverlay, closeTop, fadeTo, toast } from '../ui/ui.js';
@@ -14,17 +14,29 @@ import { openRadar } from '../radar/radar.js';
 import { audio } from '../audio/audio.js';
 import { routePoint } from '../world/route.js';
 
-export const VERSION = 'v0.9.2';
+export const VERSION = 'v0.9.3';
 
 // A fixed, hand-tuned storm for the title scene (not part of any save).
 const DEMO = { id: 90001, seed: 4242, type: 'supercell', intensity: 0.96, stage: 'mature', radius: 18, dir: 60, tornado: { ef: 3, strength: 1, age: 4 } };
 
 export const menuScene = {
   enter() {
-    this.view = new WorldView(REGION.plains, { seed: 7, season: 'spring' });
-    this.cam = { x: 2400, sx: rt.W / 2, t: 0 };
-    this.truck = newVehicleRecord('hauler');
-    this.truck.livery = 'research'; this.truck.roof = 'mast';
+    this.view = new WorldView(REGION.plains, { seed: 7, season: 'summer' });
+    // a still, composed shot away from towns: windmill and red barn mid-field, a ranch fence
+    // running along the foreground, the tornado beyond them
+    const Wd = this.view.world, W = rt.W;
+    let x = 2400; while (Wd.towns.some(t => Math.abs(t.x - x) < t.half + 450)) x += 250;
+    this.cam = { x, sx: W / 2, t: 0 };
+    const at = (d, fx) => x + (fx * W - W / 2) / (depthS(d) * 20);
+    Wd.extraProps = [
+      { kind: 'mid', type: 'windmill', X: at(95, 0.4), o: { seed: 3 } },
+      { kind: 'mid', type: 'barn', X: at(95, 0.5), o: { seed: 5, variant: 0 } },
+      { kind: 'mid', type: 'tree', X: at(95, 0.57), o: { seed: 11 } },
+      { kind: 'farm', type: 'tree', X: at(220, 0.66), o: { seed: 4 } },
+    ];
+    for (let i = 0; i < 12; i++) Wd.extraProps.push({ kind: 'roadside', type: 'fence', X: at(8, 0.4) + i * 6, o: {} });
+    Wd.pasture = true; Wd.noPoles = true;
+    Wd.clearFrac = [0.3, 0.8]; // keep random farm clutter out of the shot
     this.t = 0; this.nextBolt = 2;
     this.build();
     touchControls(null);
@@ -37,7 +49,7 @@ export const menuScene = {
     const items = el('div', { class: 'items' });
     const save = hasSave() ? loadGame() : null;
     const btn = (icon, label, sub, fn, disabled) => { const b = el('button', { class: 'mbtn' + (disabled ? ' disabled' : ''), html: `${ICON[icon]}<span>${label}</span>${sub ? `<span class="sub">${sub}</span>` : ''}` }); b.onclick = () => { audio.unlock(); audio.ui('click'); fn(); }; b.onmouseenter = () => audio.ui('hover'); items.append(b); return b; };
-    btn('play', 'Play', save ? 'New career' : '', () => this.newCareer(!!save));
+    btn('play', 'Play', save ? 'New career' : '', () => this.newCareer(!!save)).classList.add('primary');
     btn('continue', 'Continue', save ? `Day ${Math.floor(save.time / 1440) + 1} · ${fmtMoney(save.money)}` : 'No save', () => this.continue(), !save);
     btn('garage', 'Garage', '', () => this.toGarage());
     btn('archive', 'Weather Archive', '', () => this.archive());
@@ -72,7 +84,7 @@ export const menuScene = {
   update(dt) {
     this.t += dt;
     if (input.pressed('pause')) closeTop();
-    this.cam.x += dt * 9; this.cam.sx = rt.W / 2;
+    this.cam.sx = rt.W / 2;
     this.nextBolt -= dt;
     if (this.nextBolt < 0) {
       this.nextBolt = 2.5 + Math.random() * 5;
@@ -85,12 +97,12 @@ export const menuScene = {
   render(ctx) {
     const W = rt.W;
     DEMO.tornado.age = 4 + this.t * 0.05;
-    const storm = { s: DEMO, along: 3.2, cross: 18, flip: false, torScr: { mode: 'sky', x: W * 0.7, km: 18 } };
+    // sunset behind the storm: golden light low in the west under the anvil
+    const storm = { s: DEMO, along: 1.6, cross: 22, flip: false, torScr: { mode: 'sky', x: W * 0.6, km: 22 } };
     this.view.render(ctx, W, {
-      cam: this.cam, hour: 19.15, annual: 0.55, cover: 0.32, gloom: 0.22, fog: 0, heat: 0, storms: [storm], dt: 1 / 60,
-      wet: 0.15, snowCover: 0, visibility: 1100, wind: 22, windX: -40, rain: 0, snow: 0, hail: 0, traffic: [], debris: [],
-      vehicles: [{ rec: this.truck, x: this.cam.x - 4, st: { dir: 1, wheelAngle: this.cam.x * 20 / 12, suspF: Math.sin(this.t * 7) * 0.4, suspR: Math.sin(this.t * 7 + 1) * 0.4 } }],
-      cumulus: 0.5,
+      cam: this.cam, hour: 20.0, annual: 0.55, cover: 0.5, gloom: 0.42, fog: 0, heat: 0, storms: [storm], dt: 1 / 60,
+      wet: 0.1, snowCover: 0, visibility: 1100, wind: 22, windX: -40, rain: 0, snow: 0, hail: 0, traffic: [], debris: [],
+      vehicles: [], cumulus: 0.4,
     });
     // cinematic vignette so the menu stays legible
     const g = ctx.createLinearGradient(0, 0, W * 0.55, 0); g.addColorStop(0, 'rgba(4,6,12,0.62)'); g.addColorStop(1, 'rgba(4,6,12,0)');
